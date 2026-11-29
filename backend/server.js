@@ -27,19 +27,19 @@ app.use('/api/auth', authRoutes);
 app.use('/api/tasks', taskRoutes);
 
 app.get('/', (req, res) => {
-  res.send('API Kanban Collaboratif en ligne 🚀');
+  res.send('API Kanban Collaboratif en ligne');
 });
 
 // Synchronisation temps réel
 io.on('connection', (socket) => {
-  console.log(`🟢 Utilisateur connecté (${socket.id})`);
+  console.log(`Utilisateur connecté (${socket.id})`);
 
   socket.on('sync_board', (data) => {
     socket.broadcast.emit('board_updated', data);
   });
 
   socket.on('disconnect', () => {
-    console.log(`🔴 Utilisateur déconnecté (${socket.id})`);
+    console.log(`Utilisateur déconnecté (${socket.id})`);
   });
 });
 
@@ -47,6 +47,6 @@ const PORT = process.env.PORT || 5000;
 
 initDB().then(() => {
   server.listen(PORT, () => {
-    console.log(`🚀 Serveur démarré sur http://localhost:${PORT}`);
+    console.log(`Serveur démarré sur http://localhost:${PORT}`);
   });
 });
