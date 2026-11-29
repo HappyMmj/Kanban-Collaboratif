@@ -39,6 +39,6 @@ export async function initDB() {
     );
   `);
 
-  console.log('✅ Base de données SQLite connectée et tables prêtes.');
+  console.log('Base de données SQLite connectée et tables prêtes.');
   return dbInstance;
 }
