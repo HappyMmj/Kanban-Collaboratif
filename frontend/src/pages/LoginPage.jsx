@@ -1,11 +1,9 @@
 import { useState } from 'react';
-import { useNavigate } from 'react-router';
+import { Link, useNavigate } from 'react-router';
 import api from '../services/api';
 import { useAuth } from '../context/AuthContext';
 
 export default function LoginPage() {
-  const [isRegister, setIsRegister] = useState(false);
-  const [username, setUsername] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [error, setError] = useState('');
@@ -18,68 +16,103 @@ export default function LoginPage() {
     setError('');
 
     try {
-      if (isRegister) {
-        await api.post('/auth/register', { username, email, password });
-        alert('Inscription réussie ! Vous pouvez maintenant vous connecter.');
-        setIsRegister(false);
-      } else {
-        const res = await api.post('/auth/login', { email, password });
-        loginUser(res.data.user, res.data.token);
-        navigate('/board');
-      }
+      const res = await api.post('/auth/login', { email, password });
+      loginUser(res.data.user, res.data.token);
+      navigate('/board');
     } catch (err) {
-      setError(err.response?.data?.message || 'Une erreur est survenue');
+      setError(err.response?.data?.message || 'Identifiants incorrects');
     }
   };
 
   return (
-    <div style={{ maxWidth: '400px', margin: '60px auto', padding: '20px', border: '1px solid #ddd', borderRadius: '8px', fontFamily: 'sans-serif' }}>
-      <h2>{isRegister ? 'Créer un compte' : 'Connexion'}</h2>
-      {error && <p style={{ color: 'red' }}>{error}</p>}
+    <div className="min-h-screen bg-[#f8fafc] flex flex-col items-center justify-center px-20 ">
+      {/* Carte blanche centrée */}
+      <div className="w-full max-w-[420px] bg-white rounded-xl shadow-[0_8px_30px_rgb(0,0,0,0.06)] border border-gray-100 px-8 py-5 sm:p-5">
+        {/* En-tête de la carte */}
+        <div className="text-center mb-8">
+          <h1 className="text-2xl font-bold text-gray-900 tracking-tight">
+            Welcome back
+          </h1>
+          <p className="text-sm text-gray-500 mt-1.5">
+            Connectez-vous à votre compte pour continuer
+          </p>
+        </div>
 
-      <form onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
-        {isRegister && (
-          <input
-            type="text"
-            placeholder="Nom d'utilisateur"
-            value={username}
-            onChange={(e) => setUsername(e.target.value)}
-            required
-            style={inputStyle}
-          />
+        {/* Message d'erreur éventuel */}
+        {error && (
+          <div className="mb-5 p-3 rounded-lg bg-red-50 border border-red-200 text-red-600 text-sm text-center font-medium">
+            {error}
+          </div>
         )}
-        <input
-          type="email"
-          placeholder="Email"
-          value={email}
-          onChange={(e) => setEmail(e.target.value)}
-          required
-          style={inputStyle}
-        />
-        <input
-          type="password"
-          placeholder="Mot de passe"
-          value={password}
-          onChange={(e) => setPassword(e.target.value)}
-          required
-          style={inputStyle}
-        />
-        <button type="submit" style={submitBtnStyle}>
-          {isRegister ? "S'inscrire" : 'Se connecter'}
-        </button>
-      </form>
 
-      <p style={{ marginTop: '15px', textAlign: 'center' }}>
-        <button
-          onClick={() => setIsRegister(!isRegister)}
-          style={{ background: 'none', border: 'none', color: '#2563eb', cursor: 'pointer', textDecoration: 'underline' }}
-        >
-          {isRegister ? 'Déjà un compte ? Se connecter' : "Pas encore de compte ? S'inscrire"}
-        </button>
-      </p>
+        {/* Formulaire */}
+        <form onSubmit={handleSubmit} className="space-y-5">
+          {/* Champ Email */}
+          <div>
+            <label
+              htmlFor="email"
+              className="block text-sm font-semibold text-gray-800 mb-1.5"
+            >
+              Adresse e-mail
+            </label>
+            <input
+              id="email"
+              type="email"
+              placeholder="email@exemple.com"
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
+              required
+              className="w-full px-3.5 py-2.5 rounded-lg border border-gray-300 text-gray-900 text-sm placeholder-gray-400 focus:outline-none focus:border-blue-600 focus:ring-2 focus:ring-blue-600/20 transition"
+            />
+          </div>
+
+          {/* Champ Mot de passe */}
+          <div>
+            <div className="flex items-center justify-between mb-1.5">
+              <label
+                htmlFor="password"
+                className="block text-sm font-semibold text-gray-800"
+              >
+                Mot de passe
+              </label>
+              <Link
+                to="/"
+                className="text-xs font-medium text-blue-600 hover:underline"
+              >
+                Retour à l'accueil
+              </Link>
+            </div>
+            <input
+              id="password"
+              type="password"
+              placeholder="••••••••"
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              required
+              className="w-full px-3.5 py-2.5 rounded-lg border border-gray-300 text-gray-900 text-sm placeholder-gray-400 focus:outline-none focus:border-blue-600 focus:ring-2 focus:ring-blue-600/20 transition"
+            />
+          </div>
+
+          {/* Bouton principal */}
+          <button
+            type="submit"
+            className="w-full py-2.5 px-4 bg-primary hover:bg-blue-700 text-white font-semibold text-sm rounded-lg shadow-sm transition cursor-pointer"
+          >
+            Se connecter
+          </button>
+        </form>
+
+        {/* Lien vers l'inscription */}
+        <p className="mt-6 text-center text-sm text-gray-500">
+          Vous n'avez pas encore de compte ?{' '}
+          <Link
+            to="/register"
+            className="font-semibold text-primary hover:underline"
+          >
+            S'inscrire
+          </Link>
+        </p>
+      </div>
     </div>
   );
 }
-
-const inputStyle = { padding: '10px', borderRadius: '4px', border: '1px solid #ccc' };
-const submitBtnStyle = { padding: '10px', backgroundColor: '#2563eb', color: '#fff', border: 'none', borderRadius: '4px', cursor: 'pointer', fontWeight: 'bold' };
