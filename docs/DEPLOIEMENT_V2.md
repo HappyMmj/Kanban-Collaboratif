@@ -75,10 +75,13 @@ Supabase — PostgreSQL gratuit
 ### 5. Tester la version PostgreSQL avant hébergement
 
 - Utiliser un projet Supabase distinct de production pour les tests de migration.
+- Configurer `TEST_DATABASE_URL` dans l’environnement local vers ce projet séparé. La suite refuse de démarrer si cette URL manque ou cible la même base que `DATABASE_URL`; elle réapplique les migrations, vide uniquement les tables du projet de test, puis lance les scénarios d’intégration.
 - Rejouer les tests de sécurité et d’autorisations sur PostgreSQL : inscription, connexion, logout, projets, tâches, attributions, invitations expirées/révoquées/utilisées et accès Socket.IO par rôle.
 - Vérifier une relance complète des migrations sur une base vide et la conservation des données après redémarrage de l’API.
 
 **Critère de sortie :** tests backend réussis contre PostgreSQL et aucune dépendance à une base `database.sqlite` pour exécuter les parcours.
+
+**État au 17 décembre 2026 :** `cd backend && npm test` passe contre le projet PostgreSQL de test séparé. La suite vérifie la seconde exécution des migrations, les parcours d’autorisation et Socket.IO, ainsi que la persistance d’une session et d’un projet après redémarrage de l’API.
 
 ### 6. Préparer le service Render en origine unique
 
