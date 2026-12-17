@@ -9,13 +9,46 @@ import { fileURLToPath } from 'node:url';
 import { test } from 'node:test';
 import { randomBytes } from 'node:crypto';
 import { io as createSocket } from 'socket.io-client';
-import sqlite3 from 'sqlite3';
-import { open } from 'sqlite';
+import dotenv from 'dotenv';
+import pg from 'pg';
+import { runMigrations } from '../migrations/runner.js';
 import { resetDB } from '../config/db.js';
 
 const backendDir = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const clientOrigin = 'http://localhost:5173';
 const wait = (ms) => new Promise((resolveWait) => setTimeout(resolveWait, ms));
+const integrationJwtSecret = randomBytes(48).toString('base64');
+dotenv.config({ path: resolve(backendDir, '.env') });
+
+function databaseTarget(connectionString) {
+  const url = new URL(connectionString);
+  return [url.protocol, url.hostname, url.port, decodeURIComponent(url.username), url.pathname].join('|');
+}
+
+async function prepareTestDatabase() {
+  const testDatabaseUrl = process.env.TEST_DATABASE_URL;
+  const applicationDatabaseUrl = process.env.DATABASE_URL;
+  if (!testDatabaseUrl) throw new Error('Définis TEST_DATABASE_URL vers un projet PostgreSQL de test distinct avant npm test.');
+  if (!applicationDatabaseUrl || databaseTarget(testDatabaseUrl) === databaseTarget(applicationDatabaseUrl)) {
+    throw new Error('TEST_DATABASE_URL doit cibler une base différente de DATABASE_URL; la base applicative sera protégée.');
+  }
+
+  const pool = new pg.Pool({ connectionString: testDatabaseUrl, ssl: { rejectUnauthorized: false }, max: 5 });
+  try {
+    await runMigrations(pool);
+    const secondRun = await runMigrations(pool);
+    assert.deepEqual(secondRun, [], 'migrations must be safely repeatable');
+    await pool.query(`
+      TRUNCATE TABLE tasks, invitation_responses, project_invitations,
+        project_members, projects, auth_sessions, users
+      RESTART IDENTITY CASCADE
+    `);
+    return pool;
+  } catch (error) {
+    await pool.end();
+    throw error;
+  }
+}
 
 async function getFreePort() {
   const server = createServer();
@@ -32,8 +65,9 @@ async function startApi({ port, cwd }) {
     env: {
       ...process.env,
       NODE_ENV: 'test',
+      DATABASE_URL: process.env.TEST_DATABASE_URL,
       PORT: String(port),
-      JWT_SECRET: randomBytes(48).toString('base64'),
+      JWT_SECRET: integrationJwtSecret,
       CLIENT_URL: clientOrigin,
     },
     stdio: ['ignore', 'pipe', 'pipe'],
@@ -49,7 +83,7 @@ async function startApi({ port, cwd }) {
     try {
       const response = await fetch(`http://127.0.0.1:${port}/`);
       lastStatus = String(response.status);
-      if (response.ok) return { child, baseUrl };
+      if (response.ok) return { child, baseUrl, getOutput: () => output };
     } catch {
       await wait(100);
     }
@@ -153,12 +187,12 @@ test('API and Socket.IO reject cross-project and unauthorized actions', async (t
   if (originalResetFlag === undefined) delete process.env.ALLOW_DEMO_DB_RESET;
   else process.env.ALLOW_DEMO_DB_RESET = originalResetFlag;
 
+  const testPool = await prepareTestDatabase();
   const cwd = await mkdtemp(`${tmpdir()}/kanban-security-`);
   const port = await getFreePort();
   let child;
   let aliceSocket;
   let bobSocket;
-  let sqliteDb;
   try {
     const running = await startApi({ port, cwd });
     child = running.child;
@@ -170,7 +204,7 @@ test('API and Socket.IO reject cross-project and unauthorized actions', async (t
     assert.equal(shortPassword.response.status, 400, 'short passwords must be rejected');
     const oversizedPassword = await alice.request('POST', '/auth/register', { username: 'Long', email: 'long@example.test', password: 'p'.repeat(73) });
     assert.equal(oversizedPassword.response.status, 400, 'bcrypt inputs over 72 bytes must be rejected');
-    assert.equal((await alice.register('Alice', 'alice@example.test')).response.status, 201);
+    assert.equal((await alice.register('Alice', 'alice@example.test')).response.status, 201, running.getOutput());
     assert.equal((await bob.register('Bob', 'bob@example.test')).response.status, 201);
     assert.equal((await carol.register('Carol', 'carol@example.test')).response.status, 201);
     assert.equal((await alice.login('alice@example.test')).response.status, 200);
@@ -220,8 +254,7 @@ test('API and Socket.IO reject cross-project and unauthorized actions', async (t
 
     const expired = await alice.request('POST', `/projects/${aliceProjectId}/invitations`, {});
     assert.equal(expired.response.status, 201);
-    sqliteDb = await open({ filename: `${cwd}/database.sqlite`, driver: sqlite3.Database });
-    await sqliteDb.run("UPDATE project_invitations SET expires_at = '2000-01-01T00:00:00.000Z' WHERE id = ?", [expired.data.id]);
+    await testPool.query("UPDATE project_invitations SET expires_at = '2000-01-01T00:00:00.000Z' WHERE id = $1", [expired.data.id]);
     const expiredToken = expired.data.url.split('/').at(-1);
     assert.equal((await carol.request('GET', `/invitations/${expiredToken}`)).data.status, 'EXPIRED');
     assert.equal((await bob.request('POST', `/invitations/${expiredToken}/respond`, { response: 'accept' })).response.status, 410);
@@ -265,9 +298,17 @@ test('API and Socket.IO reject cross-project and unauthorized actions', async (t
     }
     assert.equal(lastFailedLogin.response.status, 429, 'repeated failed logins are rate limited');
 
-    t.diagnostic('All authorization scenarios passed against an isolated temporary SQLite database.');
+    bobSocket?.disconnect();
+    if (child && child.exitCode === null) {
+      child.kill('SIGTERM');
+      await once(child, 'exit');
+    }
+    const restarted = await startApi({ port, cwd });
+    child = restarted.child;
+    assert.equal((await bob.request('GET', '/auth/me')).response.status, 200, 'sessions persist across API restarts');
+    assert.equal((await bob.request('GET', `/projects/${bobProjectId}`)).response.status, 200, 'project data persists across API restarts');
+    t.diagnostic('All authorization and persistence scenarios passed against the isolated PostgreSQL test database.');
   } finally {
-    if (sqliteDb) await sqliteDb.close();
     aliceSocket?.disconnect();
     bobSocket?.disconnect();
     if (child && child.exitCode === null) {
@@ -276,5 +317,6 @@ test('API and Socket.IO reject cross-project and unauthorized actions', async (t
       if (child.exitCode === null) child.kill('SIGKILL');
     }
     await rm(cwd, { recursive: true, force: true });
+    await testPool.end();
   }
 });
