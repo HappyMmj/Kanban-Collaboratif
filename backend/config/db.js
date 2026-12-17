@@ -106,6 +106,16 @@ export async function resetDB() {
     throw new Error('Opération destructive refusée. Elle exige NODE_ENV=development et ALLOW_DEMO_DB_RESET=true.');
   }
 
+  let databaseHost;
+  try {
+    databaseHost = new URL(process.env.DATABASE_URL).hostname;
+  } catch {
+    throw new Error('Opération destructive refusée : DATABASE_URL doit désigner un PostgreSQL local.');
+  }
+  if (!['localhost', '127.0.0.1', '::1', '[::1]'].includes(databaseHost)) {
+    throw new Error('Opération destructive refusée : le reset et le seed sont réservés à un PostgreSQL local.');
+  }
+
   const db = await initDB();
   await migrateDB();
   await db.exec(`
