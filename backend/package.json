@@ -28,5 +28,8 @@
   },
   "devDependencies": {
     "socket.io-client": "^4.8.4"
+  },
+  "overrides": {
+    "tar": "^8.0.2"
   }
 }
