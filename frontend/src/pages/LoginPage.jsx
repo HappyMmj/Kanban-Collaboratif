@@ -78,12 +78,7 @@ export default function LoginPage() {
               >
                 Mot de passe
               </label>
-              <Link
-                to="/"
-                className="text-xs font-medium text-blue-600 hover:underline"
-              >
-                Retour à l'accueil
-              </Link>
+
             </div>
             <input
               id="password"
@@ -106,15 +101,24 @@ export default function LoginPage() {
         </form>
 
         {/* Lien vers l'inscription */}
-        <p className="mt-6 text-center text-sm text-gray-500">
-          Vous n'avez pas encore de compte ?{' '}
+        <div className=' flex flex-col items-center gap-2'>
+          <p className="mt-6 text-center text-sm text-gray-500">
+            Vous n'avez pas encore de compte ?{' '}
+            <Link
+              to={returnTo === '/projects' ? '/register' : `/register?returnTo=${encodeURIComponent(returnTo)}`}
+              className="font-semibold text-primary hover:underline"
+            >
+              S'inscrire
+            </Link>
+          </p>
           <Link
-            to={returnTo === '/projects' ? '/register' : `/register?returnTo=${encodeURIComponent(returnTo)}`}
-            className="font-semibold text-primary hover:underline"
+            to="/"
+            className="text-xs font-medium text-blue-600 hover:underline"
           >
-            S'inscrire
+            Retour à l'accueil
           </Link>
-        </p>
+        </div>
+
       </div>
     </div>
   );
