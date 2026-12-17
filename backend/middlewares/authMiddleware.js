@@ -1,18 +1,19 @@
-import jwt from 'jsonwebtoken';
+import { SESSION_COOKIE, getActiveSession, readCookie } from '../services/sessionService.js';
 
-export const verifyToken = (req, res, next) => {
-  const authHeader = req.headers.authorization;
-  if (!authHeader || !authHeader.startsWith('Bearer ')) {
+export const verifyToken = async (req, res, next) => {
+  const token = readCookie(req.headers.cookie, SESSION_COOKIE);
+  if (!token) {
     return res.status(401).json({ message: 'Accès refusé. Token manquant.' });
   }
 
-  const token = authHeader.split(' ')[1];
-
+  let session;
   try {
-    const decoded = jwt.verify(token, process.env.JWT_SECRET);
-    req.user = decoded; // Contient { id, username }
-    next();
-  } catch (error) {
-    return res.status(403).json({ message: 'Token invalide ou expiré.' });
+    session = await getActiveSession(token);
+  } catch {
+    return res.status(500).json({ message: 'Impossible de vérifier la session.' });
   }
+  if (!session) return res.status(401).json({ message: 'Session invalide ou expirée.' });
+  req.user = { id: session.id, username: session.username };
+  req.sessionId = session.sessionId;
+  return next();
 };
