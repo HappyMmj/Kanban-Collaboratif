@@ -15,7 +15,7 @@ import { runMigrations } from '../migrations/runner.js';
 import { resetDB } from '../config/db.js';
 
 const backendDir = resolve(dirname(fileURLToPath(import.meta.url)), '..');
-const clientOrigin = 'http://localhost:5173';
+let clientOrigin = 'http://localhost:5173';
 const wait = (ms) => new Promise((resolveWait) => setTimeout(resolveWait, ms));
 const integrationJwtSecret = randomBytes(48).toString('base64');
 dotenv.config({ path: resolve(backendDir, '.env') });
@@ -190,12 +190,26 @@ test('API and Socket.IO reject cross-project and unauthorized actions', async (t
   const testPool = await prepareTestDatabase();
   const cwd = await mkdtemp(`${tmpdir()}/kanban-security-`);
   const port = await getFreePort();
+  clientOrigin = `http://127.0.0.1:${port}`;
   let child;
   let aliceSocket;
   let bobSocket;
   try {
     const running = await startApi({ port, cwd });
     child = running.child;
+    const appOrigin = running.baseUrl.replace(/\/api$/, '');
+    const homepage = await fetch(appOrigin);
+    const homepageHtml = await homepage.text();
+    assert.match(homepageHtml, /<div id="root"><\/div>/, 'the backend serves the built React app at the same origin');
+    const scriptAssetPath = homepageHtml.match(/src="([^"]+\.js)"/)?.[1];
+    assert.ok(scriptAssetPath, 'the SPA entry script is included in the homepage');
+    assert.equal((await fetch(`${appOrigin}${scriptAssetPath}`)).status, 200, 'built frontend assets are served by Express');
+    const health = await fetch(`${appOrigin}/health`);
+    assert.equal(health.status, 200, 'the Render health check is available');
+    assert.deepEqual(await health.json(), { status: 'ok' });
+    const missingApiRoute = await fetch(`${running.baseUrl}/route-that-does-not-exist`);
+    assert.equal(missingApiRoute.status, 404);
+    assert.match(missingApiRoute.headers.get('content-type') || '', /application\/json/, 'unknown API routes stay API responses, not SPA HTML');
     const alice = new ApiClient(running.baseUrl);
     const bob = new ApiClient(running.baseUrl);
     const carol = new ApiClient(running.baseUrl);
