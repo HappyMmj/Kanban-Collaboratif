@@ -4,6 +4,9 @@ import { Server } from 'socket.io';
 import cors from 'cors';
 import dotenv from 'dotenv';
 import helmet from 'helmet';
+import { existsSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { initDB } from './config/db.js';
 import { assertSecurityConfig } from './config/security.js';
 import authRoutes from './routes/authRoutes.js';
@@ -18,6 +21,15 @@ dotenv.config();
 const app = express(); // creation d'une objet app qui permet de gerer les route, les donne (JsOON, formulaire ...)
 const server = http.createServer(app); //  creation d'un seerveur reseau http en branchant le app 
 const { clientOrigin } = assertSecurityConfig();
+const frontendDistDirectory = resolve(fileURLToPath(new URL('../frontend/dist', import.meta.url)));
+const frontendIndexPath = resolve(frontendDistDirectory, 'index.html');
+const hasFrontendBuild = existsSync(frontendIndexPath);
+if (process.env.NODE_ENV === 'production' && !hasFrontendBuild) {
+  throw new Error('Build frontend introuvable : exécute `npm --prefix frontend run build` avant le démarrage en production.');
+}
+
+// Render termine HTTPS au proxy et transmet la requête à une seule couche de proxy.
+app.set('trust proxy', process.env.NODE_ENV === 'production' ? 1 : false);
 const corsOptions = {
   origin: clientOrigin,
   credentials: true,
@@ -25,7 +37,7 @@ const corsOptions = {
   allowedHeaders: ['Content-Type', 'X-CSRF-Token'],
 };
 
-// creation du serveur temps reel socket.io par dessus server et autorise les requetes venant de votre frontend http://localhost:5173
+// Socket.IO partage le serveur HTTP et l'origine autorisée du frontend.
 const io = new Server(server, {
   cors: corsOptions,
 });
@@ -59,9 +71,19 @@ app.use('/api/auth', authRoutes);
 app.use('/api/invitations', invitationRoutes);
 app.use('/api/projects', projectRoutes);
 
-app.get('/', (req, res) => {
-  res.send('API Kanban Collaboratif en ligne');
-});
+app.get('/health', (req, res) => res.status(200).json({ status: 'ok' }));
+
+app.use('/api', (req, res) => res.status(404).json({ message: 'Ressource API introuvable.' }));
+
+if (hasFrontendBuild) {
+  app.use(express.static(frontendDistDirectory, { index: 'index.html' }));
+  app.get(/.*/, (req, res, next) => {
+    if (!req.accepts('html')) return next();
+    res.sendFile(frontendIndexPath);
+  });
+} else {
+  app.get('/', (req, res) => res.send('API Kanban Collaboratif en ligne'));
+}
 
 app.use((req, res) => res.status(404).json({ message: 'Ressource introuvable.' }));
 app.use(handleRequestError);
@@ -69,7 +91,7 @@ app.use(handleRequestError);
 const PORT = process.env.PORT || 5000;
 
 initDB().then(() => {
-  server.listen(PORT, () => {
+  server.listen(PORT, '0.0.0.0', () => {
     console.log(`Serveur démarré sur le port ${PORT}.`);
   });
 }).catch((error) => {
