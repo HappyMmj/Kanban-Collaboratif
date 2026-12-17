@@ -11,6 +11,7 @@ import { randomBytes } from 'node:crypto';
 import { io as createSocket } from 'socket.io-client';
 import sqlite3 from 'sqlite3';
 import { open } from 'sqlite';
+import { resetDB } from '../config/db.js';
 
 const backendDir = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const clientOrigin = 'http://localhost:5173';
@@ -82,7 +83,8 @@ class ApiClient {
       headers,
       body: body === undefined ? undefined : JSON.stringify(body),
     });
-    for (const setCookie of response.headers.getSetCookie?.() || []) {
+    this.lastSetCookies = response.headers.getSetCookie?.() || [];
+    for (const setCookie of this.lastSetCookies) {
       const [pair, ...attributes] = setCookie.split(';');
       const separator = pair.indexOf('=');
       if (separator < 0) continue;
@@ -141,6 +143,16 @@ function joinProject(socket, projectId) {
 }
 
 test('API and Socket.IO reject cross-project and unauthorized actions', async (t) => {
+  const originalNodeEnv = process.env.NODE_ENV;
+  const originalResetFlag = process.env.ALLOW_DEMO_DB_RESET;
+  process.env.NODE_ENV = 'production';
+  delete process.env.ALLOW_DEMO_DB_RESET;
+  await assert.rejects(resetDB(), /Opération destructive refusée/, 'database reset is forbidden outside explicit development mode');
+  if (originalNodeEnv === undefined) delete process.env.NODE_ENV;
+  else process.env.NODE_ENV = originalNodeEnv;
+  if (originalResetFlag === undefined) delete process.env.ALLOW_DEMO_DB_RESET;
+  else process.env.ALLOW_DEMO_DB_RESET = originalResetFlag;
+
   const cwd = await mkdtemp(`${tmpdir()}/kanban-security-`);
   const port = await getFreePort();
   let child;
@@ -154,12 +166,21 @@ test('API and Socket.IO reject cross-project and unauthorized actions', async (t
     const bob = new ApiClient(running.baseUrl);
     const carol = new ApiClient(running.baseUrl);
 
+    const shortPassword = await alice.request('POST', '/auth/register', { username: 'Short', email: 'short@example.test', password: 'too-short' });
+    assert.equal(shortPassword.response.status, 400, 'short passwords must be rejected');
+    const oversizedPassword = await alice.request('POST', '/auth/register', { username: 'Long', email: 'long@example.test', password: 'p'.repeat(73) });
+    assert.equal(oversizedPassword.response.status, 400, 'bcrypt inputs over 72 bytes must be rejected');
     assert.equal((await alice.register('Alice', 'alice@example.test')).response.status, 201);
     assert.equal((await bob.register('Bob', 'bob@example.test')).response.status, 201);
     assert.equal((await carol.register('Carol', 'carol@example.test')).response.status, 201);
     assert.equal((await alice.login('alice@example.test')).response.status, 200);
+    assert.match(alice.lastSetCookies.find((cookie) => cookie.startsWith('kanban_session=')), /httponly/i, 'session cookies must be HttpOnly');
+    assert.match(alice.lastSetCookies.find((cookie) => cookie.startsWith('kanban_session=')), /samesite=lax/i, 'session cookies must use SameSite=Lax');
     assert.equal((await bob.login('bob@example.test')).response.status, 200);
     assert.equal((await carol.login('carol@example.test')).response.status, 200);
+    const unknownAccountFailure = await alice.request('POST', '/auth/login', { email: 'missing@example.test', password: 'some incorrect password' });
+    const wrongPasswordFailure = await alice.request('POST', '/auth/login', { email: 'alice@example.test', password: 'some incorrect password' });
+    assert.equal(unknownAccountFailure.data.message, wrongPasswordFailure.data.message, 'login errors must not reveal whether an account exists');
 
     assert.equal((await fetch(`${running.baseUrl}/projects/1`, { headers: { Origin: clientOrigin } })).status, 401, 'requests without a session must be rejected');
 
