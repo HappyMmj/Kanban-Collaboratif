@@ -22,7 +22,7 @@ export const createProjectInvitation = async (req, res) => {
     const tokenHash = hashToken(token);
     const result = await db.run(
       `INSERT INTO project_invitations (project_id, invited_by, token_hash, expires_at, max_uses)
-       VALUES (?, ?, ?, NOW() + INTERVAL '7 days', 1)`,
+       VALUES (?, ?, ?, NOW() + INTERVAL '7 days', 10)`,   // le lien peut accepter 10 personne au max
       [project.id, req.user.id, tokenHash]
     );
     const invitation = await db.get(`${inviteDetails} WHERE i.id = ?`, [result.lastID]);
