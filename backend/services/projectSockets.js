@@ -28,6 +28,9 @@ export function attachProjectSocketHandlers(io) {
   });
 
   io.on('connection', (socket) => {
+    // Each authenticated client gets a private room for account-level updates.
+    socket.join(`user:${socket.data.userId}`);
+
     socket.on('join_project', async (payload, acknowledge) => {
       const ack = typeof acknowledge === 'function' ? acknowledge : () => {};
       const projectId = Number(payload?.projectId);
