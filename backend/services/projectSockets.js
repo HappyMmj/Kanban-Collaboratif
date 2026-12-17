@@ -8,7 +8,13 @@ export function attachProjectSocketHandlers(io) {
   io.use(async (socket, next) => {
     try {
       const expectedOrigin = getClientOrigin();
-      if (socket.handshake.headers.origin !== expectedOrigin) return next(new Error('Origine refusée.'));
+      const { origin, host, 'x-forwarded-host': forwardedHost } = socket.handshake.headers;
+      const expectedHost = new URL(expectedOrigin).host.toLowerCase();
+      const requestHost = (host || forwardedHost || '').split(',')[0].trim().toLowerCase();
+      const originIsAllowed = origin
+        ? origin === expectedOrigin
+        : socket.request.method === 'GET' && requestHost === expectedHost;
+      if (!originIsAllowed) return next(new Error('Origine refusée.'));
       const token = readCookie(socket.handshake.headers.cookie, SESSION_COOKIE);
       const session = await getActiveSession(token);
       if (!session) return next(new Error('Session invalide ou expirée.'));
