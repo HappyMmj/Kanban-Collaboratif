@@ -36,13 +36,15 @@ cp .env.example .env
 
 Dans `backend/.env`, remplacez `JWT_SECRET` par une valeur privée suffisamment longue. `CLIENT_URL` est facultatif en développement local.
 
-Initialisez la base de développement et chargez les données de démonstration :
+En développement local uniquement, vous pouvez charger les données de démonstration :
 
 ```bash
-npm run db:seed
+NODE_ENV=development ALLOW_DEMO_DB_RESET=true npm run db:seed
 ```
 
-**Attention :** `db:seed` supprime et recrée les tables de la base locale avant d’insérer les données de démonstration. La commande affiche aussi un lien d’invitation aléatoire de démonstration. N’utilisez pas ce seed pour une base contenant des données à conserver.
+**Attention :** cette commande supprime et recrée les tables, puis ajoute les données de démonstration. Elle refuse toujours de s’exécuter si `NODE_ENV=production`. Ne définissez jamais `ALLOW_DEMO_DB_RESET=true` sur un serveur ou une base contenant des données à conserver. Le seed affiche également un lien d’invitation aléatoire.
+
+Pour lancer une base locale vide, ne lancez pas le seed : au premier démarrage, le serveur crée uniquement le schéma et la base ne contient aucun compte.
 
 Lancez le backend dans ce terminal :
 
@@ -66,14 +68,18 @@ Pour recréer une base de développement vide sans données :
 
 ```bash
 cd backend
-npm run db:reset
+NODE_ENV=development ALLOW_DEMO_DB_RESET=true npm run db:reset
 ```
+
+`db:reset` est également refusé en production et requiert cette confirmation explicite en développement.
 
 La base `backend/database.sqlite` est ignorée par Git. À son premier démarrage, le serveur crée le schéma multi-projets. La migration des réponses d’invitation vers l’état `PENDING` se fait automatiquement en conservant les réponses déjà stockées.
 
 ## Données de démonstration
 
-Tous les comptes utilisent le mot de passe `123456`.
+Les comptes ci-dessous et le mot de passe commun `123456` sont réservés à la base de démonstration locale. Ne les utilisez jamais pour un compte réel ou une base contenant des données réelles. Une éventuelle démo publique devra utiliser un jeu de données séparé et fictif.
+
+Les nouveaux comptes doivent utiliser un mot de passe d’au moins 15 caractères. Une phrase de passe est acceptée; la création refuse également une petite liste locale de mots de passe courants, les répétitions simples et les mots de passe identiques au nom ou à l’adresse de compte. Avec bcrypt, l’entrée est limitée à 72 octets.
 
 | Nom | Adresse e-mail |
 | --- | --- |
