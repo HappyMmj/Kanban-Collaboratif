@@ -24,13 +24,18 @@ export const removeProjectMember = async (req, res) => {
     }
     res.json({ message: 'Membre retiré du projet.', project_id: Number(projectId), user_id: targetUserId });
   } catch (error) {
-    res.status(500).json({ message: 'Erreur lors du retrait du membre.', error: error.message });
+    console.error('Retrait du membre impossible.', error);
+    res.status(500).json({ message: 'Impossible de retirer le membre.' });
   }
 };
 
 export const transferProjectOwnership = async (req, res) => {
   const projectId = Number(req.params.projectId);
-  const newOwnerId = Number(req.body.userId);
+  const rawNewOwnerId = req.body?.userId;
+  if (typeof rawNewOwnerId !== 'number' && (typeof rawNewOwnerId !== 'string' || !/^\d+$/.test(rawNewOwnerId))) {
+    return res.status(400).json({ message: 'Membre invalide.' });
+  }
+  const newOwnerId = Number(rawNewOwnerId);
   if (!Number.isSafeInteger(newOwnerId) || newOwnerId < 1) return res.status(400).json({ message: 'Membre invalide.' });
   try {
     const db = await initDB();
@@ -55,7 +60,8 @@ export const transferProjectOwnership = async (req, res) => {
     if (io) io.to(`project:${projectId}`).emit('project_updated', { projectId });
     res.json({ message: 'Propriété du projet transférée.', project_id: projectId, owner_id: newOwnerId });
   } catch (error) {
-    res.status(500).json({ message: 'Erreur lors du transfert du projet.', error: error.message });
+    console.error('Transfert de propriété impossible.', error);
+    res.status(500).json({ message: 'Impossible de transférer le projet.' });
   }
 };
 
@@ -77,6 +83,7 @@ export const deleteProject = async (req, res) => {
     }
     res.json({ message: 'Projet supprimé.', project_id: projectId });
   } catch (error) {
-    res.status(500).json({ message: 'Erreur lors de la suppression du projet.', error: error.message });
+    console.error('Suppression du projet impossible.', error);
+    res.status(500).json({ message: 'Impossible de supprimer le projet.' });
   }
 };
