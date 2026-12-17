@@ -46,16 +46,11 @@ export const transferProjectOwnership = async (req, res) => {
     const target = await db.get('SELECT role FROM project_members WHERE project_id = ? AND user_id = ?', [projectId, newOwnerId]);
     if (!target) return res.status(400).json({ message: 'Le nouveau propriétaire doit déjà être membre du projet.' });
 
-    await db.exec('BEGIN IMMEDIATE');
-    try {
-      await db.run("UPDATE project_members SET role = 'MEMBER' WHERE project_id = ? AND user_id = ?", [projectId, req.user.id]);
-      await db.run("UPDATE project_members SET role = 'OWNER' WHERE project_id = ? AND user_id = ?", [projectId, newOwnerId]);
-      await db.run('UPDATE projects SET owner_id = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?', [newOwnerId, projectId]);
-      await db.exec('COMMIT');
-    } catch (error) {
-      await db.exec('ROLLBACK');
-      throw error;
-    }
+    await db.transaction(async (tx) => {
+      await tx.run("UPDATE project_members SET role = 'MEMBER' WHERE project_id = ? AND user_id = ?", [projectId, req.user.id]);
+      await tx.run("UPDATE project_members SET role = 'OWNER' WHERE project_id = ? AND user_id = ?", [projectId, newOwnerId]);
+      await tx.run('UPDATE projects SET owner_id = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?', [newOwnerId, projectId]);
+    });
     const io = req.app.get('io');
     if (io) io.to(`project:${projectId}`).emit('project_updated', { projectId });
     res.json({ message: 'Propriété du projet transférée.', project_id: projectId, owner_id: newOwnerId });
