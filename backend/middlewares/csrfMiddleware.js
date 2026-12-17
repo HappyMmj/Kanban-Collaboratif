@@ -1,10 +1,11 @@
 import { timingSafeEqual } from 'node:crypto';
 import { CSRF_COOKIE, readCookie } from '../services/sessionService.js';
+import { getClientOrigin } from '../config/security.js';
 
 const SAFE_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);
 
 function configuredClientOrigin() {
-  return new URL(process.env.CLIENT_URL || 'http://localhost:5173').origin;
+  return getClientOrigin();
 }
 
 export function csrfProtection(req, res, next) {
