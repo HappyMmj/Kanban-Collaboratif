@@ -88,10 +88,12 @@ Supabase — PostgreSQL gratuit
 - Faire construire le frontend (`frontend/dist`) et le servir avec Express. La route SPA doit renvoyer `index.html` pour les routes frontend; les routes `/api` et Socket.IO doivent rester traitées par leurs gestionnaires.
 - Remplacer les URL codées en dur vers `localhost` par des valeurs d’environnement ou des valeurs relatives à l’origine courante (`/api` pour l’API et l’origine courante pour Socket.IO).
 - Vérifier que Node écoute le port fourni par `PORT` sur `0.0.0.0`.
-- Configurer `trust proxy` d’après le nombre réel de proxies Render et vérifier que `req.ip` correspond au visiteur pour le limiteur de connexion. Ne pas activer `trust proxy=true` sans vérifier les en-têtes transmis par le proxy. [Express derrière un proxy](https://expressjs.com/guide/behind-proxies/)
+- Configurer `trust proxy` selon la chaîne de proxies Render (un saut dans la configuration actuelle) et vérifier que `req.ip` correspond au visiteur pour le limiteur de connexion. Ne pas activer `trust proxy=true` sans vérifier les en-têtes transmis par le proxy. [Express derrière un proxy](https://expressjs.com/guide/behind-proxies/)
 - Vérifier en production `NODE_ENV=production`, `CLIENT_URL=https://<service>.onrender.com` et les cookies sécurisés. Le serveur doit refuser les secrets faibles.
 
 **Critère de sortie :** une build locale de production sert le frontend, l’API et Socket.IO sur la même origine HTTPS sans URL locale dans les requêtes.
+
+**État au 17 décembre 2026 :** le frontend utilise `/api` et l’origine courante pour Socket.IO; Vite relaie ces deux chemins au backend en développement. Express sert `frontend/dist`, conserve les réponses 404 JSON de l’API, expose `/health`, écoute sur `0.0.0.0:$PORT` et fait confiance à un proxy Render en production. La build locale passe; les tests PostgreSQL vérifient la page React, un asset compilé, le contrôle de santé, les 404 API, Socket.IO et les parcours d’autorisation.
 
 ### 7. Configurer les services gratuits
 
