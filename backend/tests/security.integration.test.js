@@ -143,10 +143,14 @@ class ApiClient {
   }
 }
 
-function connectSocket({ port, cookie, origin = clientOrigin }) {
+function connectSocket({ port, cookie, origin = clientOrigin, includeOrigin = true, host, transports = ['websocket'] }) {
   const socket = createSocket(`http://127.0.0.1:${port}`, {
-    transports: ['websocket'],
-    extraHeaders: { Origin: origin, ...(cookie ? { Cookie: cookie } : {}) },
+    transports,
+    extraHeaders: {
+      ...(includeOrigin ? { Origin: origin } : {}),
+      ...(host ? { Host: host } : {}),
+      ...(cookie ? { Cookie: cookie } : {}),
+    },
     reconnection: false,
     timeout: 2500,
   });
@@ -280,6 +284,9 @@ test('API and Socket.IO reject cross-project and unauthorized actions', async (t
     await assert.rejects(connectSocket({ port }), 'unauthenticated Socket.IO connections must fail');
     await assert.rejects(connectSocket({ port, cookie: 'kanban_session=forged-token' }), 'forged session cookies must fail');
     await assert.rejects(connectSocket({ port, cookie: alice.cookieHeader(), origin: 'https://untrusted.example' }), 'untrusted Socket.IO origins must fail');
+    await assert.rejects(connectSocket({ port, cookie: alice.cookieHeader(), includeOrigin: false, host: 'untrusted.example' }), 'missing Origin with a foreign Host must fail');
+    const sameOriginSocket = await connectSocket({ port, cookie: alice.cookieHeader(), includeOrigin: false, transports: ['polling'] });
+    sameOriginSocket.disconnect();
     aliceSocket = await connectSocket({ port, cookie: alice.cookieHeader() });
     bobSocket = await connectSocket({ port, cookie: bob.cookieHeader() });
     assert.deepEqual(await joinProject(aliceSocket, aliceProjectId), { ok: true, projectId: aliceProjectId });
