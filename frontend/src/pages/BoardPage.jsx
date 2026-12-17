@@ -56,9 +56,7 @@ export default function BoardPage() {
 
   useEffect(() => {
     const initialLoad = window.setTimeout(fetchBoard, 0);
-    const newSocket = io('http://localhost:5000', {
-      auth: { token: sessionStorage.getItem('token') },
-    });
+    const newSocket = io('http://localhost:5000', { withCredentials: true });
     socketRef.current = newSocket;
     const joinProject = () => newSocket.emit('join_project', { projectId: Number(projectId) }, (result) => {
       if (!result?.ok) setError(result?.message || 'Accès temps réel refusé.');
