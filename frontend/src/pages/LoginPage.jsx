@@ -22,7 +22,7 @@ export default function LoginPage() {
 
     try {
       const res = await api.post('/auth/login', { email, password });
-      loginUser(res.data.user, res.data.token);
+      loginUser(res.data.user);
       navigate(returnTo, { replace: true });
     } catch (err) {
       setError(err.response?.data?.message || 'Identifiants incorrects');
