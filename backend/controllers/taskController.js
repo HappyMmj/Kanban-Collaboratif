@@ -103,29 +103,24 @@ export const updateProjectTask = async (req, res) => {
 
     const nextStatus = status ?? task.status;
     const nextPosition = position ?? task.position;
-    await db.exec('BEGIN IMMEDIATE');
-    try {
+    await db.transaction(async (tx) => {
       if (status !== undefined || position !== undefined) {
         if (nextStatus === task.status) {
           if (nextPosition < task.position) {
-            await db.run('UPDATE tasks SET position = position + 1 WHERE project_id = ? AND status = ? AND id <> ? AND position >= ? AND position < ?', [projectId, task.status, taskId, nextPosition, task.position]);
+            await tx.run('UPDATE tasks SET position = position + 1 WHERE project_id = ? AND status = ? AND id <> ? AND position >= ? AND position < ?', [projectId, task.status, taskId, nextPosition, task.position]);
           } else if (nextPosition > task.position) {
-            await db.run('UPDATE tasks SET position = position - 1 WHERE project_id = ? AND status = ? AND id <> ? AND position > ? AND position <= ?', [projectId, task.status, taskId, task.position, nextPosition]);
+            await tx.run('UPDATE tasks SET position = position - 1 WHERE project_id = ? AND status = ? AND id <> ? AND position > ? AND position <= ?', [projectId, task.status, taskId, task.position, nextPosition]);
           }
         } else {
-          await db.run('UPDATE tasks SET position = position - 1 WHERE project_id = ? AND status = ? AND position > ?', [projectId, task.status, task.position]);
-          await db.run('UPDATE tasks SET position = position + 1 WHERE project_id = ? AND status = ? AND position >= ?', [projectId, nextStatus, nextPosition]);
+          await tx.run('UPDATE tasks SET position = position - 1 WHERE project_id = ? AND status = ? AND position > ?', [projectId, task.status, task.position]);
+          await tx.run('UPDATE tasks SET position = position + 1 WHERE project_id = ? AND status = ? AND position >= ?', [projectId, nextStatus, nextPosition]);
         }
       }
-      await db.run(
+      await tx.run(
         'UPDATE tasks SET title = ?, description = ?, status = ?, position = ?, assignee_id = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ? AND project_id = ?',
         [title, description, nextStatus, nextPosition, assigneeId, taskId, projectId]
       );
-      await db.exec('COMMIT');
-    } catch (error) {
-      await db.exec('ROLLBACK');
-      throw error;
-    }
+    });
     const updated = await db.get(`${taskSelect} WHERE t.id = ? AND t.project_id = ?`, [taskId, projectId]);
     res.json(updated);
   } catch (error) {
@@ -139,15 +134,10 @@ export const deleteProjectTask = async (req, res) => {
     const db = await initDB();
     const task = await db.get('SELECT status, position FROM tasks WHERE id = ? AND project_id = ?', [req.params.taskId, req.params.projectId]);
     if (!task) return res.status(404).json({ message: 'Tâche introuvable dans ce projet.' });
-    await db.exec('BEGIN IMMEDIATE');
-    try {
-      await db.run('DELETE FROM tasks WHERE id = ? AND project_id = ?', [req.params.taskId, req.params.projectId]);
-      await db.run('UPDATE tasks SET position = position - 1 WHERE project_id = ? AND status = ? AND position > ?', [req.params.projectId, task.status, task.position]);
-      await db.exec('COMMIT');
-    } catch (error) {
-      await db.exec('ROLLBACK');
-      throw error;
-    }
+    await db.transaction(async (tx) => {
+      await tx.run('DELETE FROM tasks WHERE id = ? AND project_id = ?', [req.params.taskId, req.params.projectId]);
+      await tx.run('UPDATE tasks SET position = position - 1 WHERE project_id = ? AND status = ? AND position > ?', [req.params.projectId, task.status, task.position]);
+    });
     res.json({ message: 'Tâche supprimée.', id: Number(req.params.taskId) });
   } catch (error) {
     console.error('Suppression de tâche impossible.', error);
