@@ -16,7 +16,9 @@ import { disconnectSessionSockets } from '../services/projectSockets.js';
 export const register = async (req, res) => {
   try {
     const { username, email, password } = req.body ?? {};
-    if (typeof username !== 'string' || !username.trim() || typeof email !== 'string' || !email.trim() || typeof password !== 'string') {
+    if (typeof username !== 'string' || !username.trim() || username.trim().length > 40 ||
+        typeof email !== 'string' || !email.trim() || email.trim().length > 254 ||
+        !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim()) || typeof password !== 'string') {
       return res.status(400).json({ message: 'Tous les champs sont requis.' });
     }
 
@@ -46,14 +48,15 @@ export const register = async (req, res) => {
       userId: result.lastID
     });
   } catch (error) {
-    res.status(500).json({ message: 'Erreur serveur.', error: error.message });
+    console.error('Inscription impossible.', error);
+    res.status(500).json({ message: 'Erreur serveur.' });
   }
 };
 
 export const login = async (req, res) => {
   try {
     const { email, password } = req.body ?? {};
-    if (typeof email !== 'string' || typeof password !== 'string' || !email.trim() || !password) {
+    if (typeof email !== 'string' || email.trim().length > 254 || typeof password !== 'string' || !email.trim() || !password || Buffer.byteLength(password, 'utf8') > 72) {
       return res.status(400).json({ message: 'Email ou mot de passe incorrect.' });
     }
     const db = await initDB();
@@ -75,7 +78,8 @@ export const login = async (req, res) => {
       user: { id: user.id, username: user.username, email: user.email },
     });
   } catch (error) {
-    res.status(500).json({ message: 'Erreur serveur.', error: error.message });
+    console.error('Connexion impossible.', error);
+    res.status(500).json({ message: 'Erreur serveur.' });
   }
 };
 
