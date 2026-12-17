@@ -1,6 +1,7 @@
 import { randomBytes } from 'node:crypto';
 import jwt from 'jsonwebtoken';
 import { initDB } from '../config/db.js';
+import { assertSecurityConfig } from '../config/security.js';
 
 export const SESSION_COOKIE = 'kanban_session';
 export const CSRF_COOKIE = 'kanban_csrf';
@@ -51,6 +52,7 @@ export function issueCsrfCookie(res) {
 }
 
 export async function createSession(user) {
+  assertSecurityConfig();
   const db = await initDB();
   const sessionId = randomBytes(32).toString('base64url');
   const expiresAt = Date.now() + SESSION_TTL_MS;
