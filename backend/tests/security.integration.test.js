@@ -1,0 +1,259 @@
+import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
+import { once } from 'node:events';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { createServer } from 'node:net';
+import { tmpdir } from 'node:os';
+import { dirname, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { test } from 'node:test';
+import { randomBytes } from 'node:crypto';
+import { io as createSocket } from 'socket.io-client';
+import sqlite3 from 'sqlite3';
+import { open } from 'sqlite';
+
+const backendDir = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+const clientOrigin = 'http://localhost:5173';
+const wait = (ms) => new Promise((resolveWait) => setTimeout(resolveWait, ms));
+
+async function getFreePort() {
+  const server = createServer();
+  server.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  const { port } = server.address();
+  await new Promise((resolveClose, rejectClose) => server.close((error) => error ? rejectClose(error) : resolveClose()));
+  return port;
+}
+
+async function startApi({ port, cwd }) {
+  const child = spawn(process.execPath, [resolve(backendDir, 'server.js')], {
+    cwd,
+    env: {
+      ...process.env,
+      NODE_ENV: 'test',
+      PORT: String(port),
+      JWT_SECRET: randomBytes(48).toString('base64'),
+      CLIENT_URL: clientOrigin,
+    },
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
+  let output = '';
+  child.stdout.on('data', (chunk) => { output += chunk.toString(); });
+  child.stderr.on('data', (chunk) => { output += chunk.toString(); });
+
+  const baseUrl = `http://127.0.0.1:${port}/api`;
+  let lastStatus = 'not reachable';
+  for (let attempt = 0; attempt < 80; attempt += 1) {
+    if (child.exitCode !== null) throw new Error(`API did not start:\n${output}`);
+    try {
+      const response = await fetch(`http://127.0.0.1:${port}/`);
+      lastStatus = String(response.status);
+      if (response.ok) return { child, baseUrl };
+    } catch {
+      await wait(100);
+    }
+  }
+  child.kill('SIGTERM');
+  throw new Error(`API startup timed out (HTTP ${lastStatus}):\n${output}`);
+}
+
+class ApiClient {
+  constructor(baseUrl) {
+    this.baseUrl = baseUrl;
+    this.cookies = new Map();
+  }
+
+  cookieHeader() {
+    return [...this.cookies].map(([name, value]) => `${name}=${value}`).join('; ');
+  }
+
+  async request(method, path, body, origin = clientOrigin) {
+    const headers = { Origin: origin };
+    const cookie = this.cookieHeader();
+    if (cookie) headers.Cookie = cookie;
+    if (body !== undefined) headers['Content-Type'] = 'application/json';
+    if (!['GET', 'HEAD', 'OPTIONS'].includes(method)) {
+      if (!this.cookies.has('kanban_csrf')) await this.request('GET', '/auth/csrf');
+      headers['X-CSRF-Token'] = this.cookies.get('kanban_csrf');
+      headers.Cookie = this.cookieHeader();
+    }
+    const response = await fetch(`${this.baseUrl}${path}`, {
+      method,
+      headers,
+      body: body === undefined ? undefined : JSON.stringify(body),
+    });
+    for (const setCookie of response.headers.getSetCookie?.() || []) {
+      const [pair, ...attributes] = setCookie.split(';');
+      const separator = pair.indexOf('=');
+      if (separator < 0) continue;
+      const name = pair.slice(0, separator);
+      const value = pair.slice(separator + 1);
+      if (attributes.some((attribute) => /^\s*max-age=0\s*$/i.test(attribute))) this.cookies.delete(name);
+      else this.cookies.set(name, value);
+    }
+    let data = null;
+    if (response.status !== 204) {
+      try { data = await response.json(); } catch { data = null; }
+    }
+    return { response, data };
+  }
+
+  async register(username, email) {
+    return this.request('POST', '/auth/register', { username, email, password: 'Correct horse team project 2026!' });
+  }
+
+  async login(email) {
+    return this.request('POST', '/auth/login', { email, password: 'Correct horse team project 2026!' });
+  }
+}
+
+function connectSocket({ port, cookie, origin = clientOrigin }) {
+  const socket = createSocket(`http://127.0.0.1:${port}`, {
+    transports: ['websocket'],
+    extraHeaders: { Origin: origin, ...(cookie ? { Cookie: cookie } : {}) },
+    reconnection: false,
+    timeout: 2500,
+  });
+  return new Promise((resolveConnection, rejectConnection) => {
+    const timer = setTimeout(() => {
+      socket.disconnect();
+      rejectConnection(new Error('Socket connection timed out.'));
+    }, 3000);
+    socket.once('connect', () => {
+      clearTimeout(timer);
+      resolveConnection(socket);
+    });
+    socket.once('connect_error', (error) => {
+      clearTimeout(timer);
+      socket.disconnect();
+      rejectConnection(error);
+    });
+  });
+}
+
+function joinProject(socket, projectId) {
+  return new Promise((resolveAck, rejectAck) => {
+    socket.timeout(2500).emit('join_project', { projectId }, (error, result) => {
+      if (error) rejectAck(error);
+      else resolveAck(result);
+    });
+  });
+}
+
+test('API and Socket.IO reject cross-project and unauthorized actions', async (t) => {
+  const cwd = await mkdtemp(`${tmpdir()}/kanban-security-`);
+  const port = await getFreePort();
+  let child;
+  let aliceSocket;
+  let bobSocket;
+  let sqliteDb;
+  try {
+    const running = await startApi({ port, cwd });
+    child = running.child;
+    const alice = new ApiClient(running.baseUrl);
+    const bob = new ApiClient(running.baseUrl);
+    const carol = new ApiClient(running.baseUrl);
+
+    assert.equal((await alice.register('Alice', 'alice@example.test')).response.status, 201);
+    assert.equal((await bob.register('Bob', 'bob@example.test')).response.status, 201);
+    assert.equal((await carol.register('Carol', 'carol@example.test')).response.status, 201);
+    assert.equal((await alice.login('alice@example.test')).response.status, 200);
+    assert.equal((await bob.login('bob@example.test')).response.status, 200);
+    assert.equal((await carol.login('carol@example.test')).response.status, 200);
+
+    assert.equal((await fetch(`${running.baseUrl}/projects/1`, { headers: { Origin: clientOrigin } })).status, 401, 'requests without a session must be rejected');
+
+    const aliceProjectResponse = await alice.request('POST', '/projects', { name: 'Alice project', description: '' });
+    const aliceProjectId = aliceProjectResponse.data.id;
+    const bobProjectResponse = await bob.request('POST', '/projects', { name: 'Bob project', description: '' });
+    const bobProjectId = bobProjectResponse.data.id;
+    assert.equal(aliceProjectResponse.response.status, 201);
+    assert.equal(bobProjectResponse.response.status, 201);
+
+    assert.equal((await bob.request('GET', `/projects/${aliceProjectId}`)).response.status, 404, 'a non-member cannot read another project');
+    assert.equal((await bob.request('POST', `/projects/${aliceProjectId}/tasks`, { title: 'Unauthorized' })).response.status, 404, 'a non-member cannot create tasks');
+    assert.equal((await carol.request('GET', `/projects/${bobProjectId}/members`)).response.status, 404, 'a non-member cannot list members');
+
+    const invite = await alice.request('POST', `/projects/${aliceProjectId}/invitations`, {});
+    assert.equal(invite.response.status, 201);
+    assert.equal((await bob.request('GET', `/invitations/${invite.data.url.split('/').at(-1)}`)).response.status, 200);
+    assert.equal((await bob.request('POST', `/invitations/${invite.data.id}/accept`, {})).response.status, 200);
+    assert.equal((await bob.request('POST', `/invitations/${invite.data.id}/accept`, {})).response.status, 410, 'an accepted invitation cannot be reused');
+    assert.equal((await bob.request('POST', `/projects/${aliceProjectId}/invitations`, {})).response.status, 403, 'members cannot create invitations');
+    assert.equal((await bob.request('PUT', `/projects/${aliceProjectId}/owner`, { userId: 2 })).response.status, 403, 'members cannot transfer project ownership');
+    assert.equal((await bob.request('DELETE', `/projects/${aliceProjectId}`)).response.status, 403, 'members cannot delete the project');
+
+    const foreignAssignee = await alice.request('POST', `/projects/${aliceProjectId}/tasks`, { title: 'Invalid assignee', assignee_id: 3 });
+    assert.equal(foreignAssignee.response.status, 400, 'assignees outside the project must be rejected');
+    const task = await alice.request('POST', `/projects/${aliceProjectId}/tasks`, { title: 'Assigned to Bob', assignee_id: 2 });
+    assert.equal(task.response.status, 201);
+    assert.equal((await bob.request('PUT', `/projects/${aliceProjectId}/tasks/${task.data.id}`, { assignee_id: 1 })).response.status, 403, 'members cannot assign tasks to others');
+    assert.equal((await bob.request('PUT', `/projects/${aliceProjectId}/tasks/not-an-id`, { status: 'DONE' })).response.status, 400, 'malformed route identifiers must be rejected');
+
+    const revoked = await alice.request('POST', `/projects/${aliceProjectId}/invitations`, {});
+    assert.equal(revoked.response.status, 201);
+    assert.equal((await alice.request('DELETE', `/projects/${aliceProjectId}/invitations/${revoked.data.id}`)).response.status, 200);
+    const revokedToken = revoked.data.url.split('/').at(-1);
+    assert.equal((await carol.request('GET', `/invitations/${revokedToken}`)).data.status, 'REVOKED');
+    assert.equal((await bob.request('POST', `/invitations/${revokedToken}/respond`, { response: 'accept' })).response.status, 410);
+
+    const expired = await alice.request('POST', `/projects/${aliceProjectId}/invitations`, {});
+    assert.equal(expired.response.status, 201);
+    sqliteDb = await open({ filename: `${cwd}/database.sqlite`, driver: sqlite3.Database });
+    await sqliteDb.run("UPDATE project_invitations SET expires_at = '2000-01-01T00:00:00.000Z' WHERE id = ?", [expired.data.id]);
+    const expiredToken = expired.data.url.split('/').at(-1);
+    assert.equal((await carol.request('GET', `/invitations/${expiredToken}`)).data.status, 'EXPIRED');
+    assert.equal((await bob.request('POST', `/invitations/${expiredToken}/respond`, { response: 'accept' })).response.status, 410);
+
+    const badOrigin = await alice.request('POST', '/projects', { name: 'Cross origin' }, 'https://untrusted.example');
+    assert.equal(badOrigin.response.status, 403, 'cross-origin state changes must be rejected');
+    assert.equal(badOrigin.response.headers.get('access-control-allow-origin'), clientOrigin, 'CORS grants only the configured origin');
+
+    await assert.rejects(connectSocket({ port }), 'unauthenticated Socket.IO connections must fail');
+    await assert.rejects(connectSocket({ port, cookie: 'kanban_session=forged-token' }), 'forged session cookies must fail');
+    await assert.rejects(connectSocket({ port, cookie: alice.cookieHeader(), origin: 'https://untrusted.example' }), 'untrusted Socket.IO origins must fail');
+    aliceSocket = await connectSocket({ port, cookie: alice.cookieHeader() });
+    bobSocket = await connectSocket({ port, cookie: bob.cookieHeader() });
+    assert.deepEqual(await joinProject(aliceSocket, aliceProjectId), { ok: true, projectId: aliceProjectId });
+    assert.deepEqual(await joinProject(bobSocket, aliceProjectId), { ok: true, projectId: aliceProjectId });
+    const carolSocket = await connectSocket({ port, cookie: carol.cookieHeader() });
+    assert.equal((await joinProject(carolSocket, aliceProjectId)).ok, false, 'non-members cannot join a project room');
+    carolSocket.disconnect();
+
+    const revokedEvent = once(bobSocket, 'project_access_revoked');
+    assert.equal((await alice.request('DELETE', `/projects/${aliceProjectId}/members/2`)).response.status, 200);
+    await revokedEvent;
+    assert.equal((await bob.request('GET', `/projects/${aliceProjectId}/tasks`)).response.status, 404, 'removed members lose HTTP access');
+    assert.equal((await joinProject(bobSocket, aliceProjectId)).ok, false, 'removed members cannot rejoin the project room');
+
+    let boardUpdates = 0;
+    aliceSocket.on('board_updated', () => { boardUpdates += 1; });
+    bobSocket.emit('sync_board', { projectId: aliceProjectId });
+    await wait(250);
+    assert.equal(boardUpdates, 0, 'removed members cannot trigger board broadcasts');
+
+    const logoutDisconnected = once(aliceSocket, 'disconnect');
+    assert.equal((await alice.request('POST', '/auth/logout', {})).response.status, 204);
+    await logoutDisconnected;
+    assert.equal((await alice.request('GET', '/auth/me')).response.status, 401, 'logout revokes the active HTTP session');
+
+    let lastFailedLogin;
+    for (let attempt = 0; attempt < 11; attempt += 1) {
+      lastFailedLogin = await carol.request('POST', '/auth/login', { email: 'rate-limit@example.test', password: 'incorrect password' });
+      if (attempt < 10) assert.equal(lastFailedLogin.response.status, 400);
+    }
+    assert.equal(lastFailedLogin.response.status, 429, 'repeated failed logins are rate limited');
+
+    t.diagnostic('All authorization scenarios passed against an isolated temporary SQLite database.');
+  } finally {
+    if (sqliteDb) await sqliteDb.close();
+    aliceSocket?.disconnect();
+    bobSocket?.disconnect();
+    if (child && child.exitCode === null) {
+      child.kill('SIGTERM');
+      await Promise.race([once(child, 'exit'), wait(1500)]);
+      if (child.exitCode === null) child.kill('SIGKILL');
+    }
+    await rm(cwd, { recursive: true, force: true });
+  }
+});
