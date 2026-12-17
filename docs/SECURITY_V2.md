@@ -24,7 +24,7 @@ Ces résultats décrivent le code inspecté et ne remplacent pas une revue d’i
 - Le limiteur de connexion utilise la mémoire du processus et peut être contourné par redémarrage ou réparti sur plusieurs instances; le stockage partagé reste à configurer avant une architecture multi-instance.
 - Aucun parcours de changement/réinitialisation de mot de passe n’existe. La révocation de sessions à cet événement doit être raccordée avant de l’ajouter.
 - Helmet/CSP est configuré sur les réponses backend. Le frontend est servi séparément; son hébergeur devra émettre une CSP pour protéger le document HTML.
-- L’audit npm du frontend est à zéro vulnérabilité après mise à jour. L’audit backend conserve **1 vulnérabilité élevée** : `tar` 7.5.24, transitif d’installation via `sqlite3`/`node-gyp`. La chaîne `sqlite3` demande actuellement `tar` 7.x; la version corrigée annoncée est `tar` 8.0.2+, une mise à jour majeure dont la compatibilité avec cette chaîne n’a pas été établie. Ne pas publier avant de mettre à jour/remplacer cette chaîne et de refaire les tests.
+- Les audits npm du backend et du frontend signalent actuellement zéro vulnérabilité connue. Le backend force `tar` 8.1.9 pour corriger la dépendance transitive de `sqlite3`; l’intégration a été vérifiée par `npm test`.
 - Le `JWT_SECRET` du fichier local `backend/.env` est encore un placeholder faible; le serveur le refuse au démarrage. Il faut le remplacer localement par une valeur aléatoire privée avant de relancer le backend. Le fichier n’a pas été modifié pendant cette revue.
 - La CSP effective du frontend, HTTPS public, la configuration des secrets de production et le comportement avec le proxy réel seront à vérifier lors de la préparation du déploiement.
 
@@ -140,13 +140,13 @@ Les étapes se réalisent dans l’ordre indiqué. Les critères de sortie serve
 
 **Revue du 17 décembre 2026 :** recherche de secrets effectuée dans les fichiers source suivis et non ignorés; aucun secret exploitable détecté. Les valeurs d’authentification présentes dans `backend/tests/security.integration.test.js` sont des fixtures. Le contenu du `.env` local, volontairement ignoré par Git, a été vérifié sans afficher sa valeur et contient encore un placeholder faible; le backend le refuse au démarrage jusqu’à son remplacement.
 
-`npm audit` relève 0 vulnérabilité frontend après mise à jour et 1 vulnérabilité élevée backend (`tar` 7.5.24, transitive à `sqlite3`/`node-gyp`). La chaîne `sqlite3` demande `tar` 7.x; la version corrigée annoncée est `tar` 8.0.2+, dont la compatibilité avec cette chaîne n’a pas été établie. Nodemon a été retiré et le script de développement utilise `node --watch`, supprimant les 2 vulnérabilités modérées associées à `minimatch`. La mise à jour majeure de `tar` n’a pas été forcée sans compatibilité confirmée.
+Après correction de `tar`, les audits npm du backend et du frontend indiquent 0 vulnérabilité. `sqlite3` utilise `tar` 8.1.9 via l’override du backend; `cd backend && npm test` passe avec cette version. Nodemon a été retiré et le script de développement utilise `node --watch`.
 
-**Résultat : revue réalisée, mais critères de livraison non tous satisfaits.** Le risque `tar` élevé reste un blocage avant mise en service; il faut remplacer ou mettre à jour la chaîne `sqlite3`/`node-gyp`, relancer `npm audit` et `npm test`, puis consigner le résultat. Il faut aussi remplacer le `JWT_SECRET` local et configurer la CSP du frontend sur l’hôte qui le servira.
+**Résultat :** la revue et les contrôles de dépendances sont terminés. Le fichier local `backend/.env` contient encore un secret placeholder; le serveur le refuse, il doit être remplacé avant le prochain démarrage local. La CSP du document frontend devra être envoyée par le serveur/hôte qui le servira. Ces réglages sont consignés dans le [plan de déploiement V2](DEPLOIEMENT_V2.md).
 
-**Critère de sortie :** tous les critères obligatoires sont validés ou les risques non résolus sont explicitement acceptés avant toute décision ultérieure. À la date de cette revue, le critère de sécurité des dépendances reste bloqué par la vulnérabilité élevée `tar`.
+**Critère de sortie :** audits npm sans vulnérabilité connue et tests d’intégration réussis; ces contrôles sont satisfaits au 17 décembre 2026. La configuration des secrets de production et de la CSP frontend reste un critère avant publication.
 
-La sécurisation sera considérée comme terminée seulement après réalisation des étapes et validation de leurs critères de sortie. Le déploiement sera planifié séparément après cette validation.
+Le choix d’hébergement et les étapes de publication sont décrits séparément dans le [plan de déploiement V2](DEPLOIEMENT_V2.md).
 
 ## Références
 
