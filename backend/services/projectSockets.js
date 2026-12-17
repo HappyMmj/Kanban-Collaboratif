@@ -1,19 +1,22 @@
-import jwt from 'jsonwebtoken';
 import { initDB } from '../config/db.js';
+import { SESSION_COOKIE, getActiveSession, readCookie, revokeUserSessions } from './sessionService.js';
 
 const projectRoom = (projectId) => `project:${projectId}`;
 
 export function attachProjectSocketHandlers(io) {
-  io.use((socket, next) => {
-    const token = socket.handshake.auth?.token;
-    if (!token) return next(new Error('Authentification requise.'));
+  io.use(async (socket, next) => {
     try {
-      const user = jwt.verify(token, process.env.JWT_SECRET);
-      socket.data.userId = user.id;
-      socket.data.username = user.username;
-      next();
+      const expectedOrigin = new URL(process.env.CLIENT_URL || 'http://localhost:5173').origin;
+      if (socket.handshake.headers.origin !== expectedOrigin) return next(new Error('Origine refusée.'));
+      const token = readCookie(socket.handshake.headers.cookie, SESSION_COOKIE);
+      const session = await getActiveSession(token);
+      if (!session) return next(new Error('Session invalide ou expirée.'));
+      socket.data.userId = session.id;
+      socket.data.username = session.username;
+      socket.data.sessionId = session.sessionId;
+      return next();
     } catch {
-      next(new Error('Token invalide ou expiré.'));
+      return next(new Error('Impossible de vérifier la session.'));
     }
   });
 
@@ -66,6 +69,19 @@ export function attachProjectSocketHandlers(io) {
       }
     });
   });
+}
+
+export async function disconnectSessionSockets(io, sessionId) {
+  if (!io || !sessionId) return;
+  const sockets = await io.fetchSockets();
+  const sessionSockets = sockets.filter((socket) => socket.data.sessionId === sessionId);
+  await Promise.all(sessionSockets.map((socket) => socket.disconnect(true)));
+}
+
+export async function revokeUserSessionsAndSockets(io, userId) {
+  const sessionIds = await revokeUserSessions(userId);
+  await Promise.all(sessionIds.map((sessionId) => disconnectSessionSockets(io, sessionId)));
+  return sessionIds.length;
 }
 
 export async function removeMemberFromProjectSockets(io, projectId, userId) {
