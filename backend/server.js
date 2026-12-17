@@ -8,24 +8,30 @@ import authRoutes from './routes/authRoutes.js';
 import projectRoutes from './routes/projectRoutes.js';
 import invitationRoutes from './routes/invitationRoutes.js';
 import { attachProjectSocketHandlers } from './services/projectSockets.js';
+import { csrfProtection } from './middlewares/csrfMiddleware.js';
 
 dotenv.config();
 
 const app = express(); // creation d'une objet app qui permet de gerer les route, les donne (JsOON, formulaire ...)
 const server = http.createServer(app); //  creation d'un seerveur reseau http en branchant le app 
+const clientUrl = process.env.CLIENT_URL || 'http://localhost:5173';
+const clientOrigin = new URL(clientUrl).origin;
+const corsOptions = {
+  origin: clientOrigin,
+  credentials: true,
+  methods: ['GET', 'POST', 'PUT', 'DELETE'],
+};
 
 // creation du serveur temps reel socket.io par dessus server et autorise les requetes venant de votre frontend http://localhost:5173
 const io = new Server(server, {
-  cors: {
-    origin: 'http://localhost:5173',
-    methods: ['GET', 'POST', 'PUT', 'DELETE']
-  }
+  cors: corsOptions,
 });
 attachProjectSocketHandlers(io);
 app.set('io', io);
 
-app.use(cors());
+app.use(cors(corsOptions));
 app.use(express.json());
+app.use('/api', csrfProtection);
 
 // Routes API
 app.use('/api/auth', authRoutes);
