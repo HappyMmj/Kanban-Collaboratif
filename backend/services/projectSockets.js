@@ -1,4 +1,5 @@
 import { initDB } from '../config/db.js';
+import { getClientOrigin } from '../config/security.js';
 import { SESSION_COOKIE, getActiveSession, readCookie, revokeUserSessions } from './sessionService.js';
 
 const projectRoom = (projectId) => `project:${projectId}`;
@@ -6,7 +7,7 @@ const projectRoom = (projectId) => `project:${projectId}`;
 export function attachProjectSocketHandlers(io) {
   io.use(async (socket, next) => {
     try {
-      const expectedOrigin = new URL(process.env.CLIENT_URL || 'http://localhost:5173').origin;
+      const expectedOrigin = getClientOrigin();
       if (socket.handshake.headers.origin !== expectedOrigin) return next(new Error('Origine refusée.'));
       const token = readCookie(socket.handshake.headers.cookie, SESSION_COOKIE);
       const session = await getActiveSession(token);
