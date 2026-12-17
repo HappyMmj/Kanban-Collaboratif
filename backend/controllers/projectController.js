@@ -55,28 +55,23 @@ export const createProject = async (req, res) => {
     if (description.length > 1000) return res.status(400).json({ message: 'La description ne peut pas dépasser 1 000 caractères.' });
 
     const db = await initDB();
-    await db.exec('BEGIN IMMEDIATE');
-    try {
-      const result = await db.run(
+    const project = await db.transaction(async (tx) => {
+      const result = await tx.run(
         'INSERT INTO projects (name, description, owner_id) VALUES (?, ?, ?)',
         [name, description, req.user.id]
       );
-      await db.run(
+      await tx.run(
         "INSERT INTO project_members (project_id, user_id, role) VALUES (?, ?, 'OWNER')",
         [result.lastID, req.user.id]
       );
-      await db.exec('COMMIT');
-      const project = await db.get(
+      return tx.get(
         `SELECT p.id, p.name, p.description, p.owner_id, p.created_at, p.updated_at,
                 u.username AS owner_name, 1 AS member_count, 0 AS task_count
          FROM projects p JOIN users u ON u.id = p.owner_id WHERE p.id = ?`,
         [result.lastID]
       );
-      res.status(201).json(project);
-    } catch (error) {
-      await db.exec('ROLLBACK');
-      throw error;
-    }
+    });
+    res.status(201).json(project);
   } catch (error) {
     console.error('Création du projet impossible.', error);
     res.status(500).json({ message: 'Impossible de créer le projet.' });
