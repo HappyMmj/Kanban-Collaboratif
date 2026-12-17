@@ -16,7 +16,8 @@ export const getProjects = async (req, res) => {
     );
     res.json(projects);
   } catch (error) {
-    res.status(500).json({ message: 'Erreur lors du chargement des projets.', error: error.message });
+    console.error('Chargement des projets impossible.', error);
+    res.status(500).json({ message: 'Impossible de charger les projets.' });
   }
 };
 
@@ -37,14 +38,18 @@ export const getProject = async (req, res) => {
     if (!project) return res.status(404).json({ message: 'Projet introuvable ou accès refusé.' });
     res.json(project);
   } catch (error) {
-    res.status(500).json({ message: 'Erreur lors du chargement du projet.', error: error.message });
+    console.error('Chargement du projet impossible.', error);
+    res.status(500).json({ message: 'Impossible de charger le projet.' });
   }
 };
 
 export const createProject = async (req, res) => {
   try {
-    const name = typeof req.body.name === 'string' ? req.body.name.trim() : '';
-    const description = typeof req.body.description === 'string' ? req.body.description.trim() : '';
+    const body = req.body ?? {};
+    if (body.name !== undefined && typeof body.name !== 'string') return res.status(400).json({ message: 'Le nom du projet est invalide.' });
+    if (body.description !== undefined && typeof body.description !== 'string') return res.status(400).json({ message: 'La description du projet est invalide.' });
+    const name = typeof body.name === 'string' ? body.name.trim() : '';
+    const description = typeof body.description === 'string' ? body.description.trim() : '';
     if (!name) return res.status(400).json({ message: 'Le nom du projet est obligatoire.' });
     if (name.length > 100) return res.status(400).json({ message: 'Le nom ne peut pas dépasser 100 caractères.' });
     if (description.length > 1000) return res.status(400).json({ message: 'La description ne peut pas dépasser 1 000 caractères.' });
@@ -73,6 +78,7 @@ export const createProject = async (req, res) => {
       throw error;
     }
   } catch (error) {
-    res.status(500).json({ message: 'Erreur lors de la création du projet.', error: error.message });
+    console.error('Création du projet impossible.', error);
+    res.status(500).json({ message: 'Impossible de créer le projet.' });
   }
 };
