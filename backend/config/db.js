@@ -21,6 +21,15 @@ export async function initDB() {
       created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
     );
 
+    CREATE TABLE IF NOT EXISTS auth_sessions (
+      id TEXT PRIMARY KEY,
+      user_id INTEGER NOT NULL,
+      expires_at INTEGER NOT NULL,
+      created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+    );
+    CREATE INDEX IF NOT EXISTS idx_auth_sessions_user ON auth_sessions(user_id);
+
     CREATE TABLE IF NOT EXISTS projects (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
       name TEXT NOT NULL,
@@ -117,6 +126,10 @@ export async function initDB() {
 
 // Réservé au développement : l'étape 2 repart volontairement d'une base neuve.
 export async function resetDB() {
+  if (process.env.NODE_ENV !== 'development' || process.env.ALLOW_DEMO_DB_RESET !== 'true') {
+    throw new Error('Opération destructive refusée. Elle exige NODE_ENV=development et ALLOW_DEMO_DB_RESET=true.');
+  }
+
   const db = dbInstance ?? await open({
     filename: './database.sqlite',
     driver: sqlite3.Database
@@ -128,6 +141,7 @@ export async function resetDB() {
     DROP TABLE IF EXISTS project_invitations;
     DROP TABLE IF EXISTS project_members;
     DROP TABLE IF EXISTS projects;
+    DROP TABLE IF EXISTS auth_sessions;
     DROP TABLE IF EXISTS users;
   `);
   await db.close();
