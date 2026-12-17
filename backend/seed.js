@@ -1,8 +1,15 @@
 import bcrypt from 'bcryptjs';
 import { createHash, randomBytes } from 'node:crypto';
+import dotenv from 'dotenv';
 import { resetDB } from './config/db.js';
 
+dotenv.config();
+
 async function seed() {
+  if (process.env.NODE_ENV !== 'development' || process.env.ALLOW_DEMO_DB_RESET !== 'true') {
+    throw new Error('Le seed de démonstration exige NODE_ENV=development et ALLOW_DEMO_DB_RESET=true.');
+  }
+
   const db = await resetDB();
   const passwordHash = await bcrypt.hash('123456', 10);
   const users = [
