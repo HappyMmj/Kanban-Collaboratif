@@ -8,7 +8,7 @@ export default function HomePage() {
 
   return (
     <div className="min-h-screen flex flex-col bg-[#faf9ff] text-[#2b235a]">
-      <header className="sticky top-0 w-full z-10 py-5 bg-white px-10 md:px-[10%] flex items-center justify-between border-b border-gray-300">
+      <header className="sticky top-0 w-full z-10 py-5 bg-white px-10 md:px-[10%] flex items-center justify-between border-b border-gray-200">
         <Link to="/" className="text-3xl font-extrabold tracking-tight flex items-center gap-0.5">
           <span className="text-[#2b235a]">Kanban</span>
           <span className="text-[#6347d1]">Sync</span>
