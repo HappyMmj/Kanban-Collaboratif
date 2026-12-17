@@ -3,23 +3,26 @@ import http from 'http'; // import de d'un objet http donc on utilise . pour acc
 import { Server } from 'socket.io';
 import cors from 'cors';
 import dotenv from 'dotenv';
+import helmet from 'helmet';
 import { initDB } from './config/db.js';
+import { assertSecurityConfig } from './config/security.js';
 import authRoutes from './routes/authRoutes.js';
 import projectRoutes from './routes/projectRoutes.js';
 import invitationRoutes from './routes/invitationRoutes.js';
 import { attachProjectSocketHandlers } from './services/projectSockets.js';
 import { csrfProtection } from './middlewares/csrfMiddleware.js';
+import { handleRequestError, validateRequest } from './middlewares/requestValidation.js';
 
 dotenv.config();
 
 const app = express(); // creation d'une objet app qui permet de gerer les route, les donne (JsOON, formulaire ...)
 const server = http.createServer(app); //  creation d'un seerveur reseau http en branchant le app 
-const clientUrl = process.env.CLIENT_URL || 'http://localhost:5173';
-const clientOrigin = new URL(clientUrl).origin;
+const { clientOrigin } = assertSecurityConfig();
 const corsOptions = {
   origin: clientOrigin,
   credentials: true,
-  methods: ['GET', 'POST', 'PUT', 'DELETE'],
+  methods: ['GET', 'POST', 'PUT', 'DELETE', 'OPTIONS'],
+  allowedHeaders: ['Content-Type', 'X-CSRF-Token'],
 };
 
 // creation du serveur temps reel socket.io par dessus server et autorise les requetes venant de votre frontend http://localhost:5173
@@ -29,9 +32,27 @@ const io = new Server(server, {
 attachProjectSocketHandlers(io);
 app.set('io', io);
 
+app.disable('x-powered-by');
+app.use(helmet({
+  contentSecurityPolicy: {
+    directives: {
+      defaultSrc: ["'self'"],
+      baseUri: ["'self'"],
+      formAction: ["'self'"],
+      frameAncestors: ["'none'"],
+      objectSrc: ["'none'"],
+      imgSrc: ["'self'", 'data:', 'blob:'],
+      styleSrc: ["'self'"],
+      scriptSrc: ["'self'"],
+      connectSrc: ["'self'", clientOrigin, 'ws:', 'wss:'],
+      upgradeInsecureRequests: process.env.NODE_ENV === 'production' ? [] : null,
+    },
+  },
+}));
 app.use(cors(corsOptions));
-app.use(express.json());
+app.use(express.json({ limit: '32kb', strict: true }));
 app.use('/api', csrfProtection);
+app.use('/api', validateRequest);
 
 // Routes API
 app.use('/api/auth', authRoutes);
@@ -42,10 +63,16 @@ app.get('/', (req, res) => {
   res.send('API Kanban Collaboratif en ligne');
 });
 
+app.use((req, res) => res.status(404).json({ message: 'Ressource introuvable.' }));
+app.use(handleRequestError);
+
 const PORT = process.env.PORT || 5000;
 
 initDB().then(() => {
   server.listen(PORT, () => {
-    console.log(`Serveur démarré sur http://localhost:${PORT}`);
+    console.log(`Serveur démarré sur le port ${PORT}.`);
   });
+}).catch((error) => {
+  console.error('Démarrage du serveur refusé :', error.message);
+  process.exitCode = 1;
 });
