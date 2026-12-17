@@ -56,7 +56,7 @@ export default function BoardPage() {
 
   useEffect(() => {
     const initialLoad = window.setTimeout(fetchBoard, 0);
-    const socketUrl = import.meta.env.VITE_SOCKET_URL || 'http://localhost:5000';
+    const socketUrl = import.meta.env.VITE_SOCKET_URL || undefined;
     const newSocket = io(socketUrl, { withCredentials: true });
     socketRef.current = newSocket;
     const joinProject = () => newSocket.emit('join_project', { projectId: Number(projectId) }, (result) => {
