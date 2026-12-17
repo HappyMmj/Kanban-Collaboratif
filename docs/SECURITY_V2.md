@@ -13,7 +13,7 @@ Le périmètre de cette étape est la sécurisation de l’application. Le choix
 - Les mots de passe sont hachés avec `bcryptjs`; les nouvelles inscriptions appliquent une politique de longueur et de vérification des valeurs courantes.
 - Les sessions JWT sont envoyées dans un cookie `HttpOnly`; les requêtes mutatives exigent une protection CSRF.
 - Les routes projets, tâches et invitations vérifient l’authentification, l’adhésion et les rôles applicables; Socket.IO vérifie la session et l’adhésion avant les opérations de salon.
-- Les tests d’intégration API et Socket.IO passent avec `cd backend && npm test` sur une base temporaire.
+- Les tests d’intégration API et Socket.IO passent avec `cd backend && npm test` sur un PostgreSQL de test distinct.
 - `.env` est ignoré par Git. Une recherche dans les fichiers suivis et sources du dépôt n’a relevé aucun secret exploitable; les identifiants repérés sont des fixtures de test. Le contenu de `.env` n’est pas inclus dans cette recherche.
 
 Ces résultats décrivent le code inspecté et ne remplacent pas une revue d’intrusion indépendante.
@@ -58,7 +58,7 @@ Ces résultats décrivent le code inspecté et ne remplacent pas une revue d’i
 **État : sessions par cookie HttpOnly, CSRF et révocation à la déconnexion implémentés et testés.** Le jeton n’est plus renvoyé au frontend ni conservé dans `sessionStorage`. Les anciennes clés `user` et `token` sont supprimées au démarrage du frontend.
 
 - Le JWT est placé dans un cookie `HttpOnly`, `Secure` en production et `SameSite=Lax`. Le frontend restaure l’utilisateur depuis `/api/auth/me` et ne reçoit pas le JWT.
-- Une protection CSRF vérifie le jeton double cookie/en-tête et l’origine sur les requêtes qui modifient des données. L’API et Socket.IO acceptent les cookies uniquement depuis l’origine configurée dans `CLIENT_URL`.
+- Une protection CSRF vérifie le jeton double cookie/en-tête et l’origine sur les requêtes qui modifient des données. Socket.IO compare l’en-tête `Origin` à `CLIENT_URL` lorsqu’il est présent; pour son GET initial sans `Origin`, il exige que l’hôte de la requête corresponde à l’hôte configuré.
 - Les sessions actives sont stockées dans `auth_sessions`, expirent après 24 heures et sont supprimées lors de la déconnexion. Le serveur ferme également les sockets associés à la session déconnectée.
 - `revokeUserSessionsAndSockets(io, userId)` permet d’invalider les sessions et sockets d’un compte, par exemple après un changement de mot de passe. Aucun parcours de changement de mot de passe n’existe encore; toute future route devra appeler cette fonction.
 - Le retrait d’un membre conserve son compte/session, mais les contrôles d’adhésion HTTP et temps réel lui retirent l’accès au projet.
@@ -67,7 +67,7 @@ Ces résultats décrivent le code inspecté et ne remplacent pas une revue d’i
 
 ### 4. Réduire l’exposition du serveur
 
-- **État : protections serveur ajoutées; erreurs génériques, validations de routes et accès CORS/Socket.IO couverts par les vérifications d’intégration.** CORS REST et Socket.IO sont limités à l’origine configurée dans `CLIENT_URL`; le client prend ses URL API et Socket.IO depuis `VITE_API_URL` et `VITE_SOCKET_URL`.
+- **État : protections serveur ajoutées; erreurs génériques, validations de routes et accès CORS/Socket.IO couverts par les vérifications d’intégration.** CORS REST et Socket.IO sont limités à l’origine configurée dans `CLIENT_URL`; le frontend utilise l’origine courante par défaut.
 - Helmet définit des en-têtes de sécurité et une CSP restrictive sur les réponses backend. Le serveur refuse un `JWT_SECRET` absent, trop court ou correspondant aux valeurs d’exemple. Génération locale : `openssl rand -base64 48`.
 - Le parseur JSON limite les requêtes à 32 Ko; les identifiants de route, jetons d’invitation, objets JSON, types et longueurs métier sont validés côté backend.
 - Les erreurs internes sont journalisées côté serveur et les réponses HTTP renvoient des messages génériques sans détails techniques.
@@ -76,7 +76,7 @@ Ces résultats décrivent le code inspecté et ne remplacent pas une revue d’i
 
 ### 5. Vérifier les autorisations et les parcours critiques
 
-**État : scénarios d’intégration API et Socket.IO ajoutés et passés avec `cd backend && npm test`.** Chaque exécution démarre le serveur sur un port local et utilise une base SQLite temporaire supprimée en fin de test; la base locale du projet n’est pas modifiée. Le test couvre l’absence/session invalide, les accès croisés entre projets, les rôles de propriétaire/membre, les tâches et responsables hors projet, les invitations acceptées/révoquées/expirées, le retrait d’un membre et ses sockets, la protection CSRF/CORS ainsi que la limite de connexion.
+**État : scénarios d’intégration API et Socket.IO ajoutés et passés avec `cd backend && npm test`.** La suite exige `TEST_DATABASE_URL` vers un PostgreSQL de test distinct de `DATABASE_URL`; elle vérifie les origines valides et invalides, y compris le GET de polling sans `Origin`, ainsi que les sessions et données après redémarrage de l’API.
 
 Cette suite couvre les scénarios critiques recensés ci-dessous. Les nouveaux cas de sécurité et les corrections d’autorisation devront être ajoutés à ce test pour pouvoir les rejouer après modification.
 
