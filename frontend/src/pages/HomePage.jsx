@@ -20,7 +20,7 @@ export default function HomePage() {
                 Connecté : <strong className="text-[#2b235a]">{user.username}</strong>
               </span>
               <Link
-                to="/board"
+                to="/projects"
                 className="px-5 py-2 rounded-md bg-[#6347d1] text-white text-sm font-semibold hover:bg-[#5238b8] transition"
               >
                 Mon Tableau
@@ -68,10 +68,10 @@ export default function HomePage() {
         <div className="flex flex-wrap items-center justify-center gap-4 mb-6">
           {user ? (
             <Link
-              to="/board"
+              to="/projects"
               className="px-8 py-3.5 rounded-lg bg-[#6347d1] text-white font-bold shadow-md hover:bg-[#5238b8] transition"
             >
-              Accéder au Tableau Kanban →
+              Accéder à Mes projets →
             </Link>
           ) : (
             <Link

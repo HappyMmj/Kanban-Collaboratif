@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Link, useNavigate } from 'react-router';
+import { Link, useLocation, useNavigate } from 'react-router';
 import api from '../services/api';
 import { useAuth } from '../context/AuthContext';
 
@@ -10,6 +10,9 @@ export default function LoginPage() {
 
   const { loginUser } = useAuth();
   const navigate = useNavigate();
+  const location = useLocation();
+  const requestedReturn = new URLSearchParams(location.search).get('returnTo');
+  const returnTo = requestedReturn?.startsWith('/') && !requestedReturn.startsWith('//') ? requestedReturn : '/projects';
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -18,7 +21,7 @@ export default function LoginPage() {
     try {
       const res = await api.post('/auth/login', { email, password });
       loginUser(res.data.user, res.data.token);
-      navigate('/board');
+      navigate(returnTo, { replace: true });
     } catch (err) {
       setError(err.response?.data?.message || 'Identifiants incorrects');
     }
@@ -106,7 +109,7 @@ export default function LoginPage() {
         <p className="mt-6 text-center text-sm text-gray-500">
           Vous n'avez pas encore de compte ?{' '}
           <Link
-            to="/register"
+            to={returnTo === '/projects' ? '/register' : `/register?returnTo=${encodeURIComponent(returnTo)}`}
             className="font-semibold text-primary hover:underline"
           >
             S'inscrire

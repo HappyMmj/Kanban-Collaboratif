@@ -1,9 +1,10 @@
 import { useState } from 'react';
 
-export default function AddTaskModal({ isOpen, onClose, onAddTask }) {
+export default function AddTaskModal({ isOpen, onClose, onAddTask, members = [], canAssign = false }) {
   const [title, setTitle] = useState('');
   const [description, setDescription] = useState('');
   const [status, setStatus] = useState('TODO');
+  const [assigneeId, setAssigneeId] = useState('');
 
   if (!isOpen) return null;
 
@@ -11,10 +12,12 @@ export default function AddTaskModal({ isOpen, onClose, onAddTask }) {
     e.preventDefault();
     if (!title.trim()) return;
 
-    await onAddTask({ title, description, status });
+    const saved = await onAddTask({ title, description, status, assignee_id: assigneeId || null });
+    if (!saved) return;
     setTitle('');
     setDescription('');
     setStatus('TODO');
+    setAssigneeId('');
     onClose();
   };
 
@@ -48,6 +51,14 @@ export default function AddTaskModal({ isOpen, onClose, onAddTask }) {
               className="w-full px-3.5 py-2.5 rounded-lg border border-gray-300 text-sm focus:outline-none focus:border-[#6347d1] focus:ring-2 focus:ring-[#6347d1]/20"
             />
           </div>
+
+          {canAssign && <div>
+            <label className="block text-sm font-semibold text-gray-700 mb-1">Responsable <span className="font-normal text-gray-400">(facultatif)</span></label>
+            <select value={assigneeId} onChange={(e) => setAssigneeId(e.target.value)} className="w-full px-3.5 py-2.5 rounded-lg border border-gray-300 text-sm bg-white focus:outline-none focus:border-[#6347d1]">
+              <option value="">Aucun responsable</option>
+              {members.map((member) => <option key={member.id} value={member.id}>{member.username}{member.role === 'OWNER' ? ' (propriétaire)' : ''}</option>)}
+            </select>
+          </div>}
 
           <div>
             <label className="block text-sm font-semibold text-gray-700 mb-1">

@@ -1,10 +1,12 @@
 import { Link } from 'react-router';
-import {LayoutDashboard, ListCheck, LogOut, Menu} from 'lucide-react'
+import { LayoutDashboard, ListCheck, LogOut, Menu, UserCheck } from 'lucide-react';
 
-export default function Sidebar({ filter, setFilter, tasks, onLogout, isCollapsed, setIsCollapsed }) {
+export default function Sidebar({ filter, setFilter, tasks, userId, onLogout, isCollapsed, setIsCollapsed }) {
   const todoCount = tasks.filter((t) => t.status === 'TODO').length;
   const progressCount = tasks.filter((t) => t.status === 'IN_PROGRESS').length;
   const doneCount = tasks.filter((t) => t.status === 'DONE').length;
+  const assignedCount = tasks.filter((task) => task.assignee_id === userId).length;
+  const createdCount = tasks.filter((task) => task.created_by === userId).length;
 
   return (
     <aside
@@ -54,7 +56,7 @@ export default function Sidebar({ filter, setFilter, tasks, onLogout, isCollapse
 
           <button
             onClick={() => setFilter('MINE')}
-            title="Mes tâches créées"
+            title="Mes tâches — celles dont je suis responsable"
             className={`w-full flex items-center ${
               isCollapsed ? 'justify-center px-0' : 'px-3 gap-2.5'
             } py-2.5 rounded-lg text-sm font-semibold transition cursor-pointer ${
@@ -63,8 +65,23 @@ export default function Sidebar({ filter, setFilter, tasks, onLogout, isCollapse
                 : 'text-gray-600 hover:bg-gray-100'
             }`}
           >
-            <ListCheck className='w-5 h-5 shrink-0'/>
-            {!isCollapsed && <span className="truncate">Mes tâches créées</span>}
+            <UserCheck className="w-5 h-5 shrink-0" />
+            {!isCollapsed && <span className="truncate">Mes tâches ({assignedCount})</span>}
+          </button>
+
+          <button
+            onClick={() => setFilter('CREATED')}
+            title="Tâches créées par moi"
+            className={`w-full flex items-center ${
+              isCollapsed ? 'justify-center px-0' : 'px-3 gap-2.5'
+            } py-2.5 rounded-lg text-sm font-semibold transition cursor-pointer ${
+              filter === 'CREATED'
+                ? 'bg-[#e6e3fc] text-[#6347d1]'
+                : 'text-gray-600 hover:bg-gray-100'
+            }`}
+          >
+            <ListCheck className="w-5 h-5 shrink-0" />
+            {!isCollapsed && <span className="truncate">Créées par moi ({createdCount})</span>}
           </button>
         </nav>
 

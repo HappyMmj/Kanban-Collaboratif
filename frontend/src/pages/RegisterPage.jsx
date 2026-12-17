@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Link, useNavigate } from 'react-router';
+import { Link, useLocation, useNavigate } from 'react-router';
 import api from '../services/api';
 
 export default function RegisterPage() {
@@ -10,6 +10,9 @@ export default function RegisterPage() {
   const [error, setError] = useState('');
 
   const navigate = useNavigate();
+  const location = useLocation();
+  const requestedReturn = new URLSearchParams(location.search).get('returnTo');
+  const returnTo = requestedReturn?.startsWith('/') && !requestedReturn.startsWith('//') ? requestedReturn : '/projects';
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -24,7 +27,7 @@ export default function RegisterPage() {
     try {
       await api.post('/auth/register', { username, email, password });
       alert('Inscription réussie ! Vous pouvez maintenant vous connecter.');
-      navigate('/login');
+      navigate(returnTo === '/projects' ? '/login' : `/login?returnTo=${encodeURIComponent(returnTo)}`);
     } catch (err) {
       setError(err.response?.data?.message || "Erreur lors de l'inscription");
     }
@@ -142,7 +145,7 @@ export default function RegisterPage() {
         <p className="mt-6 text-center text-sm text-gray-500">
           Vous avez déjà un compte ?{' '}
           <Link
-            to="/login"
+            to={returnTo === '/projects' ? '/login' : `/login?returnTo=${encodeURIComponent(returnTo)}`}
             className="font-semibold text-primary hover:underline"
           >
             Se connecter

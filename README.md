@@ -1,178 +1,162 @@
-# Kanban Collaboratif Temps Réel (KanbanSync)
+# KanbanSync — Kanban collaboratif par projets
 
-Application web de gestion de tâches **Kanban collaborative** permettant à plusieurs utilisateurs de créer, organiser et suivre l'avancement de leurs tâches en équipe (*À faire*, *En cours*, *Terminé*).
+KanbanSync est une application web de gestion de tâches en équipe. Les tâches sont organisées dans des projets privés; les changements du tableau sont enregistrés dans SQLite et synchronisés en temps réel avec les membres du projet.
 
-Grâce à une interface interactive par **glisser-déposer (Drag & Drop)** couplée à une communication bidirectionnelle en temps réel (**Socket.io**) et une base de données **SQLite**, chaque déplacement ou modification d'une carte est immédiatement sauvegardé et synchronisé sur l'écran de tous les collaborateurs connectés.
+## Fonctionnalités
 
----
+- Inscription et connexion par compte avec mot de passe haché et JWT.
+- Accueil **Mes projets** : création et consultation des projets accessibles à l’utilisateur.
+- Tableau Kanban par projet avec glisser-déposer entre **À faire**, **En cours** et **Terminé**.
+- Filtres **Mes tâches** (tâches dont l’utilisateur est responsable) et **Créées par moi** (tâches dont il est le créateur).
+- Tâches créées et modifiables par les membres; le propriétaire peut attribuer une tâche à un membre. Une tâche sans responsable peut être prise par un membre.
+- Invitations par lien à acceptation explicite, expiration après 7 jours, usage unique et révocation par le propriétaire.
+- Cloche de notifications pour les invitations en attente.
+- Synchronisation Socket.IO authentifiée et isolée par projet.
+- Gestion des membres, transfert de propriété et suppression du projet par son propriétaire.
 
-## 1. Objectifs pédagogiques & Fonctionnalités
+## Technologies
 
-* **Authentification multi-utilisateurs :** Inscription (`/register`), connexion sécurisée (`/login` via JWT + bcrypt) et isolation des sessions par onglet (`sessionStorage`) permettant à plusieurs comptes de collaborer simultanément.
-* **Interface moderne & responsive :** Barre latérale rétractable (`Sidebar`), filtrage rapide (*Toutes les tâches* / *Mes tâches créées*), compteurs d'avancement en direct et fenêtre modale d'ajout (`AddTaskModal`).
-* **Glisser-déposer (Drag & Drop) :** Déplacement fluide des cartes entre les colonnes *À faire*, *En cours* et *Terminé* avec mise à jour automatique du statut et de la position.
-* **Synchronisation temps réel :** Propagation instantanée des événements (création, déplacement, suppression de tâches) entre toutes les vues connectées sans rafraîchissement de page.
-* **Persistance & Jeu de données :** Sauvegarde relationnelle dans une base locale SQLite pré-remplie avec un jeu de données de démonstration (`seed.js`).
+- **Frontend :** React 19, Vite, React Router, Tailwind CSS 4, daisyUI, Lucide, Axios, `@hello-pangea/dnd`, Socket.IO Client.
+- **Backend :** Node.js, Express 5, SQLite (`sqlite`/`sqlite3`), Socket.IO, JWT et bcrypt.
 
----
+## Prérequis
 
-## 2. Stack Technique & Fichiers de Configuration
+- Node.js 20.19 ou plus récent (ou Node.js 22.12 ou plus récent).
+- npm.
 
-### 2.1 Frontend (`frontend/package.json`)
-* **React (Vite)** : Construction de l'interface utilisateur réactive.
-* **React Router v8 (`react-router`)** : Gestion de la navigation (`/` Accueil, `/login` Connexion, `/register` Inscription, `/board` Tableau Kanban protégé).
-* **Tailwind CSS v4 & daisyUI (thème `light`) + Lucide React** : Stylisation moderne, composants d'interface et icônes.
-* **`@hello-pangea/dnd`** : Gestion des événements de glisser-déposer (Drag & Drop).
-* **`socket.io-client`** : Écoute et émission des événements de synchronisation temps réel.
-* **Axios** : Appels HTTP vers l'API REST avec intercepteur d'authentification.
+## Installation et lancement
 
-### 2.2 Backend (`backend/package.json` & `backend/.env.example`)
-* **Node.js & Express** : Serveur web et API REST.
-* **SQLite (`sqlite` & `sqlite3`)** : Base de données relationnelle légère stockée localement (`database.sqlite`).
-* **Socket.io** : Serveur WebSocket assurant la diffusion des mises à jour (`sync_board` / `board_updated`).
-* **JWT (`jsonwebtoken`) & `bcryptjs`** : Hachage des mots de passe et sécurisation des routes.
+Depuis la racine du dépôt, installez les dépendances et configurez le backend :
 
----
-
-## 3. Architecture du Projet
-
-```text
-kanban-collaboratif/
-├── backend/                  # Serveur Node.js + Express + Socket.io
-│   ├── config/
-│   │   └── db.js             # Connexion SQLite et création des tables
-│   ├── controllers/
-│   │   ├── authController.js # Logique d'inscription et de connexion
-│   │   └── taskController.js # CRUD des tâches et mise à jour des statuts
-│   ├── middlewares/
-│   │   └── authMiddleware.js # Vérification du token JWT
-│   ├── routes/
-│   │   ├── authRoutes.js     # Routes /api/auth
-│   │   └── taskRoutes.js     # Routes /api/tasks
-│   ├── database.sqlite       # Créée au démarrage (ignorée par Git) ; données de démo via seed.js
-│   ├── seed.js               # Script de génération des données de démonstration
-│   ├── .env                  # Variables d'environnement (PORT, JWT_SECRET) – à créer, ignoré par Git
-│   ├── .env.example          # Exemple de fichier de configuration
-│   ├── package.json          # Fichier de configuration et dépendances backend
-│   └── server.js             # Point d'entrée Express + Socket.io
-│
-├── frontend/                 # Application React (Vite + Tailwind + daisyUI)
-│   ├── src/
-│   │   ├── components/
-│   │   │   ├── AddTaskModal.jsx   # Fenêtre modale d'ajout de tâche
-│   │   │   ├── ProtectedRoute.jsx # Protection de l'accès au tableau
-│   │   │   ├── Sidebar.jsx        # Barre latérale rétractable et filtres
-│   │   │   └── Topbar.jsx         # Barre supérieure et statut utilisateur
-│   │   ├── context/
-│   │   │   └── AuthContext.jsx    # Gestion de l'état utilisateur par onglet
-│   │   ├── pages/
-│   │   │   ├── HomePage.jsx       # Page d'accueil principale
-│   │   │   ├── LoginPage.jsx      # Formulaire de connexion
-│   │   │   ├── RegisterPage.jsx   # Formulaire d'inscription
-│   │   │   └── BoardPage.jsx      # Tableau Kanban (Drag & Drop + Socket.io)
-│   │   ├── services/
-│   │   │   └── api.js             # Configuration Axios + Token
-│   │   ├── App.jsx                # Routage principal (React Router v8)
-│   │   └── index.css              # Configuration Tailwind CSS & daisyUI
-│   └── package.json               # Fichier de configuration et dépendances frontend
-│
-├── captures/                 # Captures d'écran des principales fonctionnalités
-├── .gitignore                # Fichiers ignorés par Git
-└── README.md                 # Documentation complète du projet
-```
-
----
-
-## 4. Modèle de Base de Données & Jeu de Données (SQLite)
-
-Les tables sont générées automatiquement au démarrage du serveur :
-
-* **Table `users` :** `id`, `username`, `email`, `password` (hache), `created_at`
-* **Table `tasks` :** `id`, `title`, `description`, `status` (`TODO`, `IN_PROGRESS`, `DONE`), `position`, `user_id` (clé étrangère vers `users`), `updated_at`
-
-La base de données `backend/database.sqlite` inclut un **jeu de données de démonstration** (10 utilisateurs et 10 tâches réparties dans les 3 colonnes) généré via `backend/seed.js`.
-
-### Comptes de démonstration disponibles (Mot de passe commun : `123456`)
-
-| Utilisateur | Adresse e-mail | Mot de passe |
-| :--- | :--- | :--- |
-| Alice Martin | `alice@kanban.com` | `123456` |
-| Bob Dupont | `bob@kanban.com` | `123456` |
-| Charlie Bernard | `charlie@kanban.com` | `123456` |
-| Diana Prince | `diana@kanban.com` | `123456` |
-
-*(6 autres comptes `ethan@kanban.com` à `julia@kanban.com` sont également enregistrés avec le mot de passe `123456`).*
-
----
-
-## 5. Installation, Compilation et Lancement en Local
-
-### Prérequis
-* **Node.js** (version 20.19 ou supérieure)
-* **Git**
-
-### 5.1. Cloner le dépôt (ou extraire l'archive)
-```bash
-git clone https://github.com/HappyMmj/Kanban-Collaboratif
-cd kanban-collaboratif
-```
-
-### 5.2. Configurer, peupler et lancer le Backend
 ```bash
 cd backend
 npm install
+cp .env.example .env
 ```
-Créez un fichier `.env` dans le dossier `backend/` (en vous basant sur `.env.example`) :
-```env
-PORT=5000
-JWT_SECRET=votre_cle_secrete_jwt
-```
-*(Optionnel)* Pour réinitialiser et recharger les **10 utilisateurs et 10 tâches de démonstration** dans SQLite :
+
+Dans `backend/.env`, remplacez `JWT_SECRET` par une valeur privée suffisamment longue. `CLIENT_URL` est facultatif en développement local.
+
+Initialisez la base de développement et chargez les données de démonstration :
+
 ```bash
-node seed.js
+npm run db:seed
 ```
-Démarrez le serveur backend :
+
+**Attention :** `db:seed` supprime et recrée les tables de la base locale avant d’insérer les données de démonstration. La commande affiche aussi un lien d’invitation aléatoire de démonstration. N’utilisez pas ce seed pour une base contenant des données à conserver.
+
+Lancez le backend dans ce terminal :
+
 ```bash
 npm run dev
 ```
-*Le serveur démarre sur `http://localhost:5000`.*
 
-### 5.3. Installer, compiler et lancer le Frontend
-Ouvrez un **second terminal** à la racine du projet :
+Le backend écoute sur `http://localhost:5000`.
+
+Dans un second terminal, lancez le frontend :
+
 ```bash
 cd frontend
 npm install
 npm run dev
 ```
-*L'application React est accessible sur `http://localhost:5173`.*
 
-### 5.4. Compilation pour la production (Build)
-Pour générer les fichiers optimisés du frontend dans `frontend/dist/` :
+Ouvrez `http://localhost:5173`.
+
+Pour recréer une base de développement vide sans données :
+
+```bash
+cd backend
+npm run db:reset
+```
+
+La base `backend/database.sqlite` est ignorée par Git. À son premier démarrage, le serveur crée le schéma multi-projets. La migration des réponses d’invitation vers l’état `PENDING` se fait automatiquement en conservant les réponses déjà stockées.
+
+## Données de démonstration
+
+Tous les comptes utilisent le mot de passe `123456`.
+
+| Nom | Adresse e-mail |
+| --- | --- |
+| Alice Martin | `alice@kanban.com` |
+| Bob Dupont | `bob@kanban.com` |
+| Charlie Bernard | `charlie@kanban.com` |
+| Diana Prince | `diana@kanban.com` |
+| Ethan Hunt | `ethan@kanban.com` |
+| Fiona Gallagher | `fiona@kanban.com` |
+| George Lucas | `george@kanban.com` |
+| Hannah Abbott | `hannah@kanban.com` |
+| Ivan Drago | `ivan@kanban.com` |
+| Julia Roberts | `julia@kanban.com` |
+
+Le seed contient 3 projets, leurs membres, des tâches et un lien d’invitation aléatoire pour **KanbanSync**. Le lien est affiché dans le terminal lors de `npm run db:seed`, puisque seul son hash est conservé en base.
+
+## Règles d’accès
+
+- Un projet est visible uniquement à son propriétaire et à ses membres acceptés.
+- Le serveur attribue le rôle propriétaire lors de la création; le navigateur ne choisit pas le propriétaire.
+- Toute personne ouvrant un lien valide doit se connecter ou créer un compte, puis accepter l’invitation pour rejoindre le projet. L’ouverture du lien ne donne aucun accès au projet.
+- Les liens ne sont associés à aucune adresse e-mail. Une notification personnelle apparaît quand un utilisateur connecté ouvre le lien; elle peut ensuite être traitée depuis la cloche.
+- Un lien expire après 7 jours et ne peut être utilisé qu’une fois. Le propriétaire peut révoquer les liens encore actifs.
+- Les membres peuvent créer, modifier, déplacer et supprimer les tâches. Seul le propriétaire peut attribuer une tâche. Tout membre peut prendre une tâche non attribuée.
+- Le propriétaire peut retirer un membre; ses tâches attribuées redeviennent libres. Il peut transférer la propriété à un membre existant ou supprimer le projet.
+- Socket.IO vérifie le JWT et l’appartenance au projet avant l’entrée dans `project:<id>`. Les mises à jour ne sont diffusées qu’à ce salon. Un membre retiré est expulsé immédiatement.
+
+## API principale
+
+Toutes les routes ci-dessous, sauf la consultation publique d’un lien d’invitation, demandent `Authorization: Bearer <JWT>`.
+
+| Méthode | Route | Usage |
+| --- | --- | --- |
+| `POST` | `/api/auth/register` | Créer un compte |
+| `POST` | `/api/auth/login` | Ouvrir une session et obtenir un JWT |
+| `GET`, `POST` | `/api/projects` | Lister les projets accessibles, créer un projet |
+| `GET`, `DELETE` | `/api/projects/:projectId` | Consulter ou supprimer un projet |
+| `PUT` | `/api/projects/:projectId/owner` | Transférer la propriété à un membre |
+| `GET`, `DELETE` | `/api/projects/:projectId/members`, `/api/projects/:projectId/members/:memberId` | Lister ou retirer un membre |
+| `GET`, `POST` | `/api/projects/:projectId/tasks` | Lister ou créer les tâches du projet |
+| `PUT`, `DELETE` | `/api/projects/:projectId/tasks/:taskId` | Modifier ou supprimer une tâche |
+| `GET`, `POST` | `/api/projects/:projectId/invitations` | Lister ou créer les liens d’invitation (propriétaire) |
+| `DELETE` | `/api/projects/:projectId/invitations/:invitationId` | Révoquer un lien (propriétaire) |
+| `GET` | `/api/invitations/:token` | Consulter un lien d’invitation |
+| `POST` | `/api/invitations/:token/respond` | Répondre depuis la page du lien |
+| `GET` | `/api/invitations/pending` | Lister les invitations personnelles en attente |
+| `POST` | `/api/invitations/:invitationId/accept` ou `/decline` | Répondre depuis la cloche |
+
+## Scénarios de démonstration
+
+### Projet et accès privé
+
+1. Connectez-vous avec Alice (`alice@kanban.com`, `123456`) et créez un projet de démonstration.
+2. Copiez l’URL du projet, puis ouvrez-la dans une fenêtre privée ou un onglet connecté avec Julia (`julia@kanban.com`, `123456`). Julia doit recevoir une réponse d’accès refusé.
+
+### Invitation et notifications
+
+1. Dans le projet d’Alice, choisissez **Inviter**, générez un lien et copiez-le.
+2. Ouvrez le lien dans un autre profil de navigateur, connectez-vous comme Julia, puis revenez au lien.
+3. Vérifiez le nom du projet et de l’invitant; choisissez **Accepter** ou ouvrez **Mes projets** et répondez depuis la cloche.
+4. Après acceptation, le projet doit apparaître dans **Mes projets**. Révoquez un lien inutilisé et vérifiez que sa page indique qu’il n’est plus disponible.
+
+### Tâches et synchronisation
+
+1. Connectez Alice et Bob (membre du projet **KanbanSync**) dans deux profils de navigateur différents.
+2. Ouvrez le même projet dans les deux profils. Créez, modifiez, déplacez et supprimez une tâche; la seconde vue doit se mettre à jour sans rechargement.
+3. Créez une tâche libre et prenez-la avec Bob. En tant qu’Alice, attribuez une autre tâche à un membre.
+4. Dans la gestion des membres, retirez Bob. Son onglet doit quitter le projet et ses tâches assignées doivent redevenir libres.
+5. En tant que propriétaire, transférez la propriété à un membre, puis vérifiez les droits mis à jour; essayez ensuite la suppression sur un projet de démonstration.
+
+## Vérification locale
+
 ```bash
 cd frontend
 npm run build
+npm run lint
 ```
 
----
+Les scénarios précédents nécessitent le backend et le frontend lancés dans deux terminaux et deux profils de navigateur. Il n’existe pas encore de suite automatisée de tests de bout en bout.
 
-## 6. Scénario de Démonstration (Test Collaboratif)
+## Limites de cette version
 
-1. Ouvrez `http://localhost:5173` dans un **premier onglet** et connectez-vous avec `alice@kanban.com` (mot de passe : `123456`).
-2. Ouvrez `http://localhost:5173` dans un **second onglet** et connectez-vous avec `bob@kanban.com` (mot de passe : `123456`).
-3. Placez les deux onglets côte à côte :
-   * Cliquez sur **`+ Nouvelle tâche`** depuis l'onglet 1 et validez la modale : la tâche apparaît immédiatement sur l'onglet 2 avec le nom de l'auteur.
-   * Déplacez une carte d'une colonne à l'autre par glisser-déposer : l'état se synchronise en direct sur l'autre écran et persiste dans SQLite même après rechargement (`F5`).
-
----
-
-## 7. Captures d'écran (`captures/`)
-
-Le dossier `captures/` contient les illustrations des fonctionnalités clés :
-* `01_page_accueil.png` : Page d'accueil et présentation du projet.
-* `02_page_connexion.png` : Interface de connexion utilisateur (`/login`).
-* `03_page_inscription.png` : Formulaire de création de compte (`/register`).
-* `04_tableau_kanban.png` : Tableau Kanban avec les 3 colonnes et la barre latérale.
-* `05_ajout_tache.png` : Fenêtre modale de création d'une tâche.
-* `06_drag_and_drop.png` : Déplacement d'une carte par glisser-déposer.
-* `07_synchronisation_temps_reel.png` : Démonstration multi-onglets synchronisés en direct.
-
+- Les invitations sont des liens partageables; l’application n’envoie pas d’e-mail.
+- Les notifications en attente commencent lorsque le destinataire connecté ouvre le lien. La cloche actualise sa liste périodiquement.
+- La base SQLite locale et l’adaptateur Socket.IO en mémoire visent un lancement de développement sur un seul serveur. Un déploiement multi-instance nécessite une base adaptée et un adaptateur Socket.IO partagé.
+- L’URL de l’API et l’origine Socket.IO du frontend sont actuellement configurées pour `localhost:5000`; adaptez-les pour un déploiement.

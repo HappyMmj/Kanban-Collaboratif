@@ -5,7 +5,9 @@ import cors from 'cors';
 import dotenv from 'dotenv';
 import { initDB } from './config/db.js';
 import authRoutes from './routes/authRoutes.js';
-import taskRoutes from './routes/taskRoutes.js';
+import projectRoutes from './routes/projectRoutes.js';
+import invitationRoutes from './routes/invitationRoutes.js';
+import { attachProjectSocketHandlers } from './services/projectSockets.js';
 
 dotenv.config();
 
@@ -19,29 +21,19 @@ const io = new Server(server, {
     methods: ['GET', 'POST', 'PUT', 'DELETE']
   }
 });
+attachProjectSocketHandlers(io);
+app.set('io', io);
 
 app.use(cors());
 app.use(express.json());
 
 // Routes API
 app.use('/api/auth', authRoutes);
-app.use('/api/tasks', taskRoutes);
+app.use('/api/invitations', invitationRoutes);
+app.use('/api/projects', projectRoutes);
 
 app.get('/', (req, res) => {
   res.send('API Kanban Collaboratif en ligne');
-});
-
-// Synchronisation temps réel
-io.on('connection', (socket) => {
-  console.log(`Utilisateur connecté (${socket.id})`);
-
-  socket.on('sync_board', (data) => {
-    socket.broadcast.emit('board_updated', data);
-  });
-
-  socket.on('disconnect', () => {
-    console.log(`Utilisateur déconnecté (${socket.id})`);
-  });
 });
 
 const PORT = process.env.PORT || 5000;
