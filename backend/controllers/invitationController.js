@@ -1,5 +1,6 @@
 import { createHash, randomBytes } from 'node:crypto';
 import { initDB } from '../config/db.js';
+import { getClientOrigin } from '../config/security.js';
 
 const hashToken = (token) => createHash('sha256').update(token).digest('hex');
 const inviteDetails = `SELECT i.id, i.project_id, i.invited_by, i.status, i.expires_at, i.max_uses, i.use_count,
@@ -25,10 +26,10 @@ export const createProjectInvitation = async (req, res) => {
       [project.id, req.user.id, tokenHash]
     );
     const invitation = await db.get(`${inviteDetails} WHERE i.id = ?`, [result.lastID]);
-    const frontendUrl = (process.env.CLIENT_URL || 'http://localhost:5173').replace(/\/$/, '');
-    res.status(201).json({ ...invitation, url: `${frontendUrl}/invitations/${token}` });
+    res.status(201).json({ ...invitation, url: `${getClientOrigin()}/invitations/${token}` });
   } catch (error) {
-    res.status(500).json({ message: 'Erreur lors de la création du lien.', error: error.message });
+    console.error('Création du lien d’invitation impossible.', error);
+    res.status(500).json({ message: 'Impossible de créer le lien d’invitation.' });
   }
 };
 
@@ -48,7 +49,8 @@ export const listProjectInvitations = async (req, res) => {
     );
     res.json(invitations);
   } catch (error) {
-    res.status(500).json({ message: 'Erreur lors du chargement des invitations.', error: error.message });
+    console.error('Chargement des invitations impossible.', error);
+    res.status(500).json({ message: 'Impossible de charger les invitations.' });
   }
 };
 
@@ -66,7 +68,8 @@ export const revokeProjectInvitation = async (req, res) => {
     if (!result.changes) return res.status(404).json({ message: 'Invitation active introuvable.' });
     res.json({ message: 'Lien révoqué.' });
   } catch (error) {
-    res.status(500).json({ message: 'Erreur lors de la révocation du lien.', error: error.message });
+    console.error('Révocation du lien impossible.', error);
+    res.status(500).json({ message: 'Impossible de révoquer le lien.' });
   }
 };
 
@@ -102,12 +105,14 @@ export const getInvitationByToken = async (req, res) => {
       response: myResponse?.status || null,
     });
   } catch (error) {
-    res.status(500).json({ message: 'Erreur lors de la vérification du lien.', error: error.message });
+    console.error('Vérification du lien impossible.', error);
+    res.status(500).json({ message: 'Impossible de vérifier le lien d’invitation.' });
   }
 };
 
 export const respondToInvitation = async (req, res) => {
-  const responseStatus = req.body.response === 'accept' ? 'ACCEPTED' : req.body.response === 'decline' ? 'DECLINED' : null;
+  const response = req.body?.response;
+  const responseStatus = response === 'accept' ? 'ACCEPTED' : response === 'decline' ? 'DECLINED' : null;
   if (!responseStatus) return res.status(400).json({ message: 'La réponse doit être accept ou decline.' });
   try {
     const db = await initDB();
@@ -162,7 +167,8 @@ export const respondToInvitation = async (req, res) => {
       throw error;
     }
   } catch (error) {
-    res.status(500).json({ message: 'Erreur lors de la réponse à l’invitation.', error: error.message });
+    console.error('Réponse à l’invitation impossible.', error);
+    res.status(500).json({ message: 'Impossible de traiter cette invitation.' });
   }
 };
 
@@ -185,6 +191,7 @@ export const getPendingInvitations = async (req, res) => {
     );
     res.json(invitations);
   } catch (error) {
-    res.status(500).json({ message: 'Erreur lors du chargement des invitations.', error: error.message });
+    console.error('Chargement des invitations en attente impossible.', error);
+    res.status(500).json({ message: 'Impossible de charger les invitations.' });
   }
 };
