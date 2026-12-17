@@ -4,7 +4,7 @@ import { getClientOrigin } from '../config/security.js';
 
 const hashToken = (token) => createHash('sha256').update(token).digest('hex');
 const inviteDetails = `SELECT i.id, i.project_id, i.invited_by, i.status, i.expires_at, i.max_uses, i.use_count,
-                             p.name AS project_name, inviter.username AS inviter_name
+                             p.name AS project_name, p.owner_id, inviter.username AS inviter_name
                       FROM project_invitations i
                       JOIN projects p ON p.id = i.project_id
                       JOIN users inviter ON inviter.id = i.invited_by`;
@@ -162,9 +162,14 @@ export const respondToInvitation = async (req, res) => {
       } else {
         await tx.run('INSERT INTO invitation_responses (invitation_id, user_id, status) VALUES (?, ?, ?)', [invitation.id, req.user.id, responseStatus]);
       }
-      return { status: responseStatus, project_id: invitation.project_id };
+      return { status: responseStatus, project_id: invitation.project_id, owner_id: invitation.owner_id };
     });
     if (result.httpStatus) return res.status(result.httpStatus).json({ message: result.message });
+    if (result.status === 'ACCEPTED') {
+      req.app.get('io')?.to(`user:${result.owner_id}`).emit('project_members_updated', {
+        projectId: result.project_id,
+      });
+    }
     res.json(result);
   } catch (error) {
     if (error.status) return res.status(error.status).json({ message: ({
