@@ -47,7 +47,7 @@ async function seed() {
   await db.run(
     `INSERT INTO project_invitations
       (project_id, invited_by, token_hash, expires_at, max_uses)
-     VALUES (?, ?, ?, strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '+7 days'), 1)`,
+     VALUES (?, ?, ?, NOW() + INTERVAL '7 days', 1)`,
     [projectIds[0], userIds[0], createHash('sha256').update(demoInviteToken).digest('hex')]
   );
 
