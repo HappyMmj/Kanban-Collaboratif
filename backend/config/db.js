@@ -10,7 +10,7 @@ function convertPlaceholders(sql) {
 }
 
 function createAdapter(pool) {
-  return {
+  const adapter = {
     pool,
 
     async get(sql, params = []) {
@@ -38,6 +38,40 @@ function createAdapter(pool) {
 
     async exec(sql) {
       await pool.query(sql);
+    },
+
+    async transaction(callback) {
+      const client = await pool.connect();
+      const transactionDb = {
+        async get(sql, params = []) {
+          const { rows } = await client.query(convertPlaceholders(sql), params);
+          return rows[0];
+        },
+        async all(sql, params = []) {
+          const { rows } = await client.query(convertPlaceholders(sql), params);
+          return rows;
+        },
+        async run(sql, params = []) {
+          let text = convertPlaceholders(sql).trim();
+          if (/^INSERT\s+INTO/i.test(text) && !/\bRETURNING\b/i.test(text)) text = text.replace(/;?\s*$/, ' RETURNING *');
+          const result = await client.query(text, params);
+          return { lastID: result.rows[0]?.id ?? null, changes: result.rowCount ?? 0 };
+        },
+      };
+      let transactionStarted = false;
+      try {
+        await client.query('BEGIN');
+        transactionStarted = true;
+        const result = await callback(transactionDb);
+        await client.query('COMMIT');
+        transactionStarted = false;
+        return result;
+      } catch (error) {
+        if (transactionStarted) await client.query('ROLLBACK');
+        throw error;
+      } finally {
+        client.release();
+      }
     },
 
     async close() {
