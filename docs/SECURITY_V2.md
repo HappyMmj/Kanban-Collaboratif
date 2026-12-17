@@ -2,7 +2,7 @@
 
 ## Objet et état
 
-Ce document décrit le travail de sécurité à réaliser avant de considérer KanbanSync V2 prête à accueillir de vrais utilisateurs. Il distingue les protections déjà présentes des protections prévues. **Il s’agit d’un plan, pas d’une certification ni d’un audit d’intrusion.** Aucune modification de code n’est déclarée terminée par la présence de ce document.
+Ce document décrit les mesures de sécurité et leur état avant toute mise en service de KanbanSync V2. **Il s’agit d’une revue du dépôt, pas d’une certification ni d’un audit d’intrusion.** Les états ci-dessous reflètent la revue du 17 décembre 2026.
 
 Le périmètre de cette étape est la sécurisation de l’application. Le choix et la configuration de l’hébergement seront traités ensuite.
 
@@ -10,30 +10,29 @@ Le périmètre de cette étape est la sécurisation de l’application. Le choix
 
 ### Protections déjà présentes
 
-- Les mots de passe d’inscription sont hachés avec `bcryptjs` et un facteur de coût de 10; la connexion compare le mot de passe au hachage. Aucun mot de passe en clair n’est écrit dans la table utilisateurs.
-- Les requêtes SQL observées utilisent des paramètres plutôt que de concaténer directement les valeurs fournies par l’utilisateur.
-- Les routes protégées vérifient un JWT. Les opérations de projets et de tâches contrôlent les adhésions et les rôles.
-- Socket.IO vérifie le JWT à la connexion, contrôle l’adhésion avant l’entrée dans un salon projet et revalide l’adhésion avant la synchronisation du tableau.
-- Le fichier `.env` est exclu de Git par `.gitignore`; seul `.env.example` est suivi.
+- Les mots de passe sont hachés avec `bcryptjs`; les nouvelles inscriptions appliquent une politique de longueur et de vérification des valeurs courantes.
+- Les sessions JWT sont envoyées dans un cookie `HttpOnly`; les requêtes mutatives exigent une protection CSRF.
+- Les routes projets, tâches et invitations vérifient l’authentification, l’adhésion et les rôles applicables; Socket.IO vérifie la session et l’adhésion avant les opérations de salon.
+- Les tests d’intégration API et Socket.IO passent avec `cd backend && npm test` sur une base temporaire.
+- `.env` est ignoré par Git. Une recherche dans les fichiers suivis et sources du dépôt n’a relevé aucun secret exploitable; les identifiants repérés sont des fixtures de test. Le contenu de `.env` n’est pas inclus dans cette recherche.
 
-Ces protections devront être couvertes par des vérifications automatisées et des scénarios d’autorisation avant la mise en service.
+Ces résultats décrivent le code inspecté et ne remplacent pas une revue d’intrusion indépendante.
 
-### Points à corriger ou à vérifier
+### Risques résiduels et conditions avant mise en service
 
-- `backend/seed.js` crée des comptes de démonstration avec le même mot de passe `123456`. Le README le publie également. Ces comptes ne doivent pas être chargés dans une base contenant de vrais comptes ou données.
-- L’inscription vérifie que les champs sont présents, mais n’impose pas de longueur minimale au mot de passe ni de liste de mots de passe interdits.
-- La route de connexion n’a pas de limitation des tentatives. Un attaquant peut essayer de nombreux mots de passe.
-- Le JWT est conservé dans `sessionStorage`, donc accessible au JavaScript exécuté sur la même origine. Une faille XSS pourrait permettre de le voler.
-- CORS Express accepte actuellement les origines sans restriction. L’origine Socket.IO et l’URL de l’API sont encore configurées pour le développement local.
-- Plusieurs contrôleurs renvoient `error.message` dans la réponse HTTP. Les détails techniques doivent être conservés uniquement dans les journaux internes, sans mot de passe, jeton ni autre secret.
-- Le serveur n’installe pas actuellement Helmet. Les en-têtes de sécurité et la politique CSP restent à définir.
-- L’audit npm du backend signale actuellement une vulnérabilité élevée dans `tar` (transitif de `sqlite3`) et deux modérées dans `minimatch` (transitif de `nodemon`). `npm audit fix` ne les a pas corrigées dans les plages de versions actuelles; elles restent à traiter dans la revue des dépendances avant la validation finale.
+- `backend/seed.js` conserve le mot de passe commun `123456` pour la base de développement. La protection de `db:seed`/`db:reset` est un garde-fou, pas un mécanisme d’isolation de données : ces scripts ne doivent jamais être utilisés sur une base réelle.
+- Le limiteur de connexion utilise la mémoire du processus et peut être contourné par redémarrage ou réparti sur plusieurs instances; le stockage partagé reste à configurer avant une architecture multi-instance.
+- Aucun parcours de changement/réinitialisation de mot de passe n’existe. La révocation de sessions à cet événement doit être raccordée avant de l’ajouter.
+- Helmet/CSP est configuré sur les réponses backend. Le frontend est servi séparément; son hébergeur devra émettre une CSP pour protéger le document HTML.
+- L’audit npm du frontend est à zéro vulnérabilité après mise à jour. L’audit backend conserve **1 vulnérabilité élevée** : `tar` 7.5.24, transitif d’installation via `sqlite3`/`node-gyp`. La chaîne `sqlite3` demande actuellement `tar` 7.x; la version corrigée annoncée est `tar` 8.0.2+, une mise à jour majeure dont la compatibilité avec cette chaîne n’a pas été établie. Ne pas publier avant de mettre à jour/remplacer cette chaîne et de refaire les tests.
+- Le `JWT_SECRET` du fichier local `backend/.env` est encore un placeholder faible; le serveur le refuse au démarrage. Il faut le remplacer localement par une valeur aléatoire privée avant de relancer le backend. Le fichier n’a pas été modifié pendant cette revue.
+- La CSP effective du frontend, HTTPS public, la configuration des secrets de production et le comportement avec le proxy réel seront à vérifier lors de la préparation du déploiement.
 
 ## Mesures retenues
 
 ### 1. Séparer les données de démonstration et les comptes réels
 
-**État : protection contre les réinitialisations accidentelles ajoutée; validation fonctionnelle à effectuer avec les tests de l’étape 5.** La première mise en service n’utilisera pas de compte partagé de démonstration. Si une démo publique est ajoutée plus tard, elle devra être séparée des comptes et données réels.
+**État : garde-fou ajouté et testé; le reset est refusé hors du mode développement explicitement activé.** La première mise en service n’utilisera pas de compte partagé de démonstration. Si une démo publique est ajoutée plus tard, elle devra être séparée des comptes et données réels.
 
 - Ne jamais lancer `npm run db:seed` sur une base destinée à de vrais utilisateurs. Ce script réinitialise la base et crée les comptes de démonstration.
 - `db:seed` et `db:reset` passent par `resetDB()`, qui exige maintenant `NODE_ENV=development` et `ALLOW_DEMO_DB_RESET=true` avant d’ouvrir ou de supprimer la base. Les opérations sont donc également refusées si `NODE_ENV` est absent ou différent de `development`.
@@ -44,7 +43,7 @@ Ces protections devront être couvertes par des vérifications automatisées et 
 
 ### 2. Renforcer les mots de passe et ralentir les essais
 
-**État : politique d’inscription et limitation de connexion implémentées; tests fonctionnels prévus à l’étape 5.** Les nouveaux comptes doivent avoir une phrase de passe d’au moins 15 caractères. Les comptes déjà présents dans une base locale gardent leur mot de passe actuel; ils ne doivent pas être transférés vers la base réelle sans renouvellement des mots de passe faibles.
+**État : politique d’inscription et limitation de connexion implémentées et couvertes par les tests d’intégration.** Les nouveaux comptes doivent avoir une phrase de passe d’au moins 15 caractères. Les comptes déjà présents dans une base locale gardent leur mot de passe actuel; ils ne doivent pas être transférés vers la base réelle sans renouvellement des mots de passe faibles.
 
 - Conserver `bcryptjs`, déjà installé, pour cette version; le code applique actuellement un coût de 10, qui correspond au minimum recommandé par OWASP pour bcrypt. Le coût doit être mesuré sur le serveur cible et augmenté si les performances le permettent.
 - Imposer côté serveur une longueur minimale de 15 caractères, permettre les phrases de passe et ne pas imposer de règles artificielles de mélange majuscule/chiffre/symbole. NIST recommande la longueur et le rejet des mots de passe connus plutôt que ces règles de composition. [NIST SP 800-63B](https://pages.nist.gov/800-63-4/sp800-63b.html)
@@ -56,7 +55,7 @@ Ces protections devront être couvertes par des vérifications automatisées et 
 
 ### 3. Protéger le jeton de session
 
-**État : sessions par cookie HttpOnly, CSRF et révocation à la déconnexion implémentés; scénarios à valider à l’étape 5.** Le jeton n’est plus renvoyé au frontend ni conservé dans `sessionStorage`. Les anciennes clés `user` et `token` sont supprimées au démarrage du frontend.
+**État : sessions par cookie HttpOnly, CSRF et révocation à la déconnexion implémentés et testés.** Le jeton n’est plus renvoyé au frontend ni conservé dans `sessionStorage`. Les anciennes clés `user` et `token` sont supprimées au démarrage du frontend.
 
 - Le JWT est placé dans un cookie `HttpOnly`, `Secure` en production et `SameSite=Lax`. Le frontend restaure l’utilisateur depuis `/api/auth/me` et ne reçoit pas le JWT.
 - Une protection CSRF vérifie le jeton double cookie/en-tête et l’origine sur les requêtes qui modifient des données. L’API et Socket.IO acceptent les cookies uniquement depuis l’origine configurée dans `CLIENT_URL`.
@@ -68,7 +67,7 @@ Ces protections devront être couvertes par des vérifications automatisées et 
 
 ### 4. Réduire l’exposition du serveur
 
-- **État : protections serveur ajoutées; couverture des permissions et essais fonctionnels à l’étape 5.** CORS REST et Socket.IO sont limités à l’origine configurée dans `CLIENT_URL`; le client prend ses URL API et Socket.IO depuis `VITE_API_URL` et `VITE_SOCKET_URL`.
+- **État : protections serveur ajoutées; erreurs génériques, validations de routes et accès CORS/Socket.IO couverts par les vérifications d’intégration.** CORS REST et Socket.IO sont limités à l’origine configurée dans `CLIENT_URL`; le client prend ses URL API et Socket.IO depuis `VITE_API_URL` et `VITE_SOCKET_URL`.
 - Helmet définit des en-têtes de sécurité et une CSP restrictive sur les réponses backend. Le serveur refuse un `JWT_SECRET` absent, trop court ou correspondant aux valeurs d’exemple. Génération locale : `openssl rand -base64 48`.
 - Le parseur JSON limite les requêtes à 32 Ko; les identifiants de route, jetons d’invitation, objets JSON, types et longueurs métier sont validés côté backend.
 - Les erreurs internes sont journalisées côté serveur et les réponses HTTP renvoient des messages génériques sans détails techniques.
@@ -139,7 +138,13 @@ Les étapes se réalisent dans l’ordre indiqué. Les critères de sortie serve
 
 **Travail :** relire les changements, analyser les dépendances et le dépôt à la recherche de secrets, reprendre tous les critères de validation de ce document et consigner les risques résiduels.
 
-**Critère de sortie :** tous les critères obligatoires sont validés ou les risques non résolus sont explicitement acceptés avant toute décision ultérieure.
+**Revue du 17 décembre 2026 :** recherche de secrets effectuée dans les fichiers source suivis et non ignorés; aucun secret exploitable détecté. Les valeurs d’authentification présentes dans `backend/tests/security.integration.test.js` sont des fixtures. Le contenu du `.env` local, volontairement ignoré par Git, a été vérifié sans afficher sa valeur et contient encore un placeholder faible; le backend le refuse au démarrage jusqu’à son remplacement.
+
+`npm audit` relève 0 vulnérabilité frontend après mise à jour et 1 vulnérabilité élevée backend (`tar` 7.5.24, transitive à `sqlite3`/`node-gyp`). La chaîne `sqlite3` demande `tar` 7.x; la version corrigée annoncée est `tar` 8.0.2+, dont la compatibilité avec cette chaîne n’a pas été établie. Nodemon a été retiré et le script de développement utilise `node --watch`, supprimant les 2 vulnérabilités modérées associées à `minimatch`. La mise à jour majeure de `tar` n’a pas été forcée sans compatibilité confirmée.
+
+**Résultat : revue réalisée, mais critères de livraison non tous satisfaits.** Le risque `tar` élevé reste un blocage avant mise en service; il faut remplacer ou mettre à jour la chaîne `sqlite3`/`node-gyp`, relancer `npm audit` et `npm test`, puis consigner le résultat. Il faut aussi remplacer le `JWT_SECRET` local et configurer la CSP du frontend sur l’hôte qui le servira.
+
+**Critère de sortie :** tous les critères obligatoires sont validés ou les risques non résolus sont explicitement acceptés avant toute décision ultérieure. À la date de cette revue, le critère de sécurité des dépendances reste bloqué par la vulnérabilité élevée `tar`.
 
 La sécurisation sera considérée comme terminée seulement après réalisation des étapes et validation de leurs critères de sortie. Le déploiement sera planifié séparément après cette validation.
 
