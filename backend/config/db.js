@@ -79,6 +79,7 @@ function createAdapter(pool) {
       dbInstance = null;
     },
   };
+  return adapter;
 }
 
 export async function initDB() {
