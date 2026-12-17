@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router';
+import { io } from 'socket.io-client';
 import { ArrowRight, FolderKanban, LogOut, Plus, Users } from 'lucide-react';
 import api from '../services/api';
 import { useAuth } from '../context/AuthContext';
@@ -28,6 +29,13 @@ export default function ProjectsPage() {
   useEffect(() => {
     const timer = window.setTimeout(loadProjects, 0);
     return () => window.clearTimeout(timer);
+  }, [loadProjects]);
+
+  useEffect(() => {
+    const socketUrl = import.meta.env.VITE_SOCKET_URL || undefined;
+    const socket = io(socketUrl, { withCredentials: true });
+    socket.on('project_members_updated', () => loadProjects());
+    return () => socket.disconnect();
   }, [loadProjects]);
 
   const addProject = (project) => setProjects((current) => [project, ...current]);
