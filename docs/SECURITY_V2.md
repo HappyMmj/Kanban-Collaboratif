@@ -68,16 +68,18 @@ Ces protections devront être couvertes par des vérifications automatisées et 
 
 ### 4. Réduire l’exposition du serveur
 
-- CORS REST et Socket.IO sont limités à l’origine configurée dans `CLIENT_URL` pour permettre les cookies d’authentification. La vérification des origines et les réglages de déploiement restants seront revus à l’étape 4.
-- Générer un `JWT_SECRET` long, aléatoire et propre à l’environnement réel; le fournir comme secret d’environnement et ne jamais le committer. Le démarrage de production doit échouer si la valeur est absente ou correspond à la valeur d’exemple.
-- Ajouter Helmet et définir une Content Security Policy compatible avec les ressources réellement utilisées par le frontend.
-- Valider et borner les champs entrants sur toutes les routes : types, formats, longueurs, identifiants, statuts et paramètres de requête. Les validations côté navigateur ne remplacent pas celles du backend.
-- Renvoyer des messages d’erreur génériques aux clients et écrire les détails utiles côté serveur sans secrets ni données d’authentification.
+- **État : protections serveur ajoutées; couverture des permissions et essais fonctionnels à l’étape 5.** CORS REST et Socket.IO sont limités à l’origine configurée dans `CLIENT_URL`; le client prend ses URL API et Socket.IO depuis `VITE_API_URL` et `VITE_SOCKET_URL`.
+- Helmet définit des en-têtes de sécurité et une CSP restrictive sur les réponses backend. Le serveur refuse un `JWT_SECRET` absent, trop court ou correspondant aux valeurs d’exemple. Génération locale : `openssl rand -base64 48`.
+- Le parseur JSON limite les requêtes à 32 Ko; les identifiants de route, jetons d’invitation, objets JSON, types et longueurs métier sont validés côté backend.
+- Les erreurs internes sont journalisées côté serveur et les réponses HTTP renvoient des messages génériques sans détails techniques.
+- En production, `CLIENT_URL` doit être HTTPS et `JWT_SECRET` doit être fourni comme secret d’environnement. La CSP de l’application frontend devra aussi être configurée sur l’hôte frontend lors du déploiement.
 - Utiliser HTTPS pour tous les échanges contenant des identifiants ou des données de projet. [Express — bonnes pratiques de sécurité](https://expressjs.com/en/advanced/best-practice-security/)
 
 ### 5. Vérifier les autorisations et les parcours critiques
 
-Les contrôles d’accès API et Socket.IO sont déjà présents à plusieurs endroits, mais leur couverture doit être vérifiée. Pour chaque action, confirmer côté serveur l’identité, l’appartenance au projet et le rôle requis; ne jamais faire confiance au seul état affiché dans l’interface.
+**État : scénarios d’intégration API et Socket.IO ajoutés et passés avec `cd backend && npm test`.** Chaque exécution démarre le serveur sur un port local et utilise une base SQLite temporaire supprimée en fin de test; la base locale du projet n’est pas modifiée. Le test couvre l’absence/session invalide, les accès croisés entre projets, les rôles de propriétaire/membre, les tâches et responsables hors projet, les invitations acceptées/révoquées/expirées, le retrait d’un membre et ses sockets, la protection CSRF/CORS ainsi que la limite de connexion.
+
+Cette suite couvre les scénarios critiques recensés ci-dessous. Les nouveaux cas de sécurité et les corrections d’autorisation devront être ajoutés à ce test pour pouvoir les rejouer après modification.
 
 Les scénarios à vérifier incluent :
 
@@ -95,7 +97,7 @@ Les scénarios à vérifier incluent :
 - Le hachage bcrypt est vérifié et aucun mot de passe en clair n’est renvoyé ou journalisé.
 - Le jeton n’est plus lisible depuis `sessionStorage`; les attributs du cookie et la protection CSRF sont vérifiés.
 - Les origines REST et Socket.IO non autorisées sont refusées; les connexions Socket.IO sans JWT valide ou sans adhésion sont refusées.
-- Les scénarios d’accès par rôle ci-dessus passent des tests API et temps réel.
+- Les scénarios d’accès par rôle ci-dessus passent des tests API et temps réel exécutables avec `cd backend && npm test`.
 - Les réponses publiques ne contiennent pas de traces ou messages d’erreur internes.
 - Les dépendances sont examinées pour les vulnérabilités connues avant la livraison de la version durcie.
 
