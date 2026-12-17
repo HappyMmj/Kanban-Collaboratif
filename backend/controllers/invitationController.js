@@ -22,7 +22,7 @@ export const createProjectInvitation = async (req, res) => {
     const tokenHash = hashToken(token);
     const result = await db.run(
       `INSERT INTO project_invitations (project_id, invited_by, token_hash, expires_at, max_uses)
-       VALUES (?, ?, ?, strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '+7 days'), 1)`,
+       VALUES (?, ?, ?, NOW() + INTERVAL '7 days', 1)`,
       [project.id, req.user.id, tokenHash]
     );
     const invitation = await db.get(`${inviteDetails} WHERE i.id = ?`, [result.lastID]);
@@ -39,7 +39,7 @@ export const listProjectInvitations = async (req, res) => {
     const membership = await db.get('SELECT role FROM project_members WHERE project_id = ? AND user_id = ?', [req.params.projectId, req.user.id]);
     if (!membership) return res.status(404).json({ message: 'Projet introuvable ou accès refusé.' });
     if (membership.role !== 'OWNER') return res.status(403).json({ message: 'Seul le propriétaire peut gérer les invitations.' });
-    await db.run("UPDATE project_invitations SET status = 'EXPIRED' WHERE project_id = ? AND status = 'PENDING' AND julianday(expires_at) <= julianday('now')", [req.params.projectId]);
+    await db.run("UPDATE project_invitations SET status = 'EXPIRED' WHERE project_id = ? AND status = 'PENDING' AND expires_at <= NOW()", [req.params.projectId]);
     const invitations = await db.all(
       `SELECT i.id, i.status, i.expires_at, i.max_uses, i.use_count, i.created_at,
               u.username AS invited_by_name
@@ -86,7 +86,7 @@ export const getInvitationByToken = async (req, res) => {
     if (req.user && invitation.status === 'PENDING' && invitation.use_count < invitation.max_uses &&
         new Date(invitation.expires_at) > new Date() && invitation.invited_by !== req.user.id && !isMember) {
       await db.run(
-        "INSERT OR IGNORE INTO invitation_responses (invitation_id, user_id, status) VALUES (?, ?, 'PENDING')",
+        "INSERT INTO invitation_responses (invitation_id, user_id, status) VALUES (?, ?, 'PENDING') ON CONFLICT (invitation_id, user_id) DO NOTHING",
         [invitation.id, req.user.id]
       );
     }
@@ -116,57 +116,64 @@ export const respondToInvitation = async (req, res) => {
   if (!responseStatus) return res.status(400).json({ message: 'La réponse doit être accept ou decline.' });
   try {
     const db = await initDB();
-    await db.exec('BEGIN IMMEDIATE');
-    try {
+    const result = await db.transaction(async (tx) => {
       const invitation = req.params.invitationId
-        ? await db.get(`${inviteDetails} WHERE i.id = ?`, [req.params.invitationId])
-        : await db.get(`${inviteDetails} WHERE i.token_hash = ?`, [hashToken(req.params.token)]);
+        ? await tx.get(`${inviteDetails} WHERE i.id = ? FOR UPDATE OF i`, [req.params.invitationId])
+        : await tx.get(`${inviteDetails} WHERE i.token_hash = ? FOR UPDATE OF i`, [hashToken(req.params.token)]);
       if (!invitation) {
-        await db.exec('ROLLBACK');
-        return res.status(404).json({ message: 'Lien d’invitation introuvable.' });
+        const error = new Error('INVITATION_NOT_FOUND');
+        error.status = 404;
+        throw error;
       }
       if (invitation.status !== 'PENDING' || new Date(invitation.expires_at) <= new Date() || invitation.use_count >= invitation.max_uses) {
         if (invitation.status === 'PENDING' && new Date(invitation.expires_at) <= new Date()) {
-          await db.run("UPDATE project_invitations SET status = 'EXPIRED' WHERE id = ?", [invitation.id]);
+          await tx.run("UPDATE project_invitations SET status = 'EXPIRED' WHERE id = ?", [invitation.id]);
         }
-        await db.exec('COMMIT');
-        return res.status(410).json({ message: 'Ce lien est expiré, révoqué ou déjà utilisé.' });
+        return { httpStatus: 410, message: 'Ce lien est expiré, révoqué ou déjà utilisé.' };
       }
       if (invitation.invited_by === req.user.id) {
-        await db.exec('ROLLBACK');
-        return res.status(400).json({ message: 'Vous ne pouvez pas répondre à votre propre invitation.' });
+        const error = new Error('OWN_INVITATION');
+        error.status = 400;
+        throw error;
       }
-      const existingResponse = await db.get('SELECT status FROM invitation_responses WHERE invitation_id = ? AND user_id = ?', [invitation.id, req.user.id]);
+      const existingResponse = await tx.get('SELECT status FROM invitation_responses WHERE invitation_id = ? AND user_id = ?', [invitation.id, req.user.id]);
       if (req.params.invitationId && (!existingResponse || existingResponse.status !== 'PENDING')) {
-        await db.exec('ROLLBACK');
-        return res.status(404).json({ message: 'Invitation en attente introuvable.' });
+        const error = new Error('PENDING_INVITATION_NOT_FOUND');
+        error.status = 404;
+        throw error;
       }
       if (existingResponse && existingResponse.status !== 'PENDING') {
-        await db.exec('ROLLBACK');
-        return res.status(409).json({ message: 'Vous avez déjà répondu à cette invitation.' });
+        const error = new Error('INVITATION_ALREADY_ANSWERED');
+        error.status = 409;
+        throw error;
       }
 
       if (responseStatus === 'ACCEPTED') {
-        await db.run(
-          "INSERT OR IGNORE INTO project_members (project_id, user_id, role) VALUES (?, ?, 'MEMBER')",
+        await tx.run(
+          "INSERT INTO project_members (project_id, user_id, role) VALUES (?, ?, 'MEMBER') ON CONFLICT (project_id, user_id) DO NOTHING",
           [invitation.project_id, req.user.id]
         );
-        await db.run('UPDATE project_invitations SET use_count = use_count + 1, status = CASE WHEN use_count + 1 >= max_uses THEN \'ACCEPTED\' ELSE status END WHERE id = ?', [invitation.id]);
+        await tx.run('UPDATE project_invitations SET use_count = use_count + 1, status = CASE WHEN use_count + 1 >= max_uses THEN \'ACCEPTED\' ELSE status END WHERE id = ?', [invitation.id]);
       } else {
-        await db.run("UPDATE project_invitations SET status = 'DECLINED' WHERE id = ?", [invitation.id]);
+        await tx.run("UPDATE project_invitations SET status = 'DECLINED' WHERE id = ?", [invitation.id]);
       }
       if (existingResponse) {
-        await db.run('UPDATE invitation_responses SET status = ?, responded_at = CURRENT_TIMESTAMP WHERE invitation_id = ? AND user_id = ?', [responseStatus, invitation.id, req.user.id]);
+        await tx.run('UPDATE invitation_responses SET status = ?, responded_at = CURRENT_TIMESTAMP WHERE invitation_id = ? AND user_id = ?', [responseStatus, invitation.id, req.user.id]);
       } else {
-        await db.run('INSERT INTO invitation_responses (invitation_id, user_id, status) VALUES (?, ?, ?)', [invitation.id, req.user.id, responseStatus]);
+        await tx.run('INSERT INTO invitation_responses (invitation_id, user_id, status) VALUES (?, ?, ?)', [invitation.id, req.user.id, responseStatus]);
       }
-      await db.exec('COMMIT');
-      res.json({ status: responseStatus, project_id: invitation.project_id });
-    } catch (error) {
-      await db.exec('ROLLBACK');
-      throw error;
-    }
+      return { status: responseStatus, project_id: invitation.project_id };
+    });
+    if (result.httpStatus) return res.status(result.httpStatus).json({ message: result.message });
+    res.json(result);
   } catch (error) {
+    if (error.status) return res.status(error.status).json({ message: ({
+      INVITATION_NOT_FOUND: 'Lien d’invitation introuvable.',
+      INVITATION_UNAVAILABLE: 'Ce lien est expiré, révoqué ou déjà utilisé.',
+      OWN_INVITATION: 'Vous ne pouvez pas répondre à votre propre invitation.',
+      PENDING_INVITATION_NOT_FOUND: 'Invitation en attente introuvable.',
+      INVITATION_ALREADY_ANSWERED: 'Vous avez déjà répondu à cette invitation.',
+    })[error.message] });
     console.error('Réponse à l’invitation impossible.', error);
     res.status(500).json({ message: 'Impossible de traiter cette invitation.' });
   }
@@ -175,7 +182,7 @@ export const respondToInvitation = async (req, res) => {
 export const getPendingInvitations = async (req, res) => {
   try {
     const db = await initDB();
-    await db.run("UPDATE project_invitations SET status = 'EXPIRED' WHERE status = 'PENDING' AND julianday(expires_at) <= julianday('now')");
+    await db.run("UPDATE project_invitations SET status = 'EXPIRED' WHERE status = 'PENDING' AND expires_at <= NOW()");
     const invitations = await db.all(
       `SELECT i.id, i.project_id, i.expires_at, i.created_at,
               p.name AS project_name, u.username AS inviter_name
@@ -184,7 +191,7 @@ export const getPendingInvitations = async (req, res) => {
        JOIN projects p ON p.id = i.project_id
        JOIN users u ON u.id = i.invited_by
        WHERE r.user_id = ? AND r.status = 'PENDING' AND i.status = 'PENDING'
-         AND i.use_count < i.max_uses AND julianday(i.expires_at) > julianday('now')
+         AND i.use_count < i.max_uses AND i.expires_at > NOW()
          AND NOT EXISTS (SELECT 1 FROM project_members pm WHERE pm.project_id = i.project_id AND pm.user_id = r.user_id)
        ORDER BY i.created_at DESC`,
       [req.user.id]
